@@ -11,7 +11,8 @@ function Register() {
     email: '',
     password: '',
     confirmPassword: '',
-    role: 'user',
+    profession: 'other',
+    organization: '',
   });
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -61,11 +62,12 @@ function Register() {
         formData.fullName.trim(),
         formData.email.trim(),
         formData.password,
-        formData.role
+        formData.profession,
+        formData.organization.trim()
       );
 
       if (res.success) {
-        navigate('/dashboard', { replace: true });
+        navigate('/login', { replace: true, state: { notice: res.message || 'Registration submitted. Your account is waiting for administrator approval.', email: formData.email.trim() } });
       } else {
         setError(res.message || 'Registration failed. Please try again.');
       }
@@ -145,6 +147,13 @@ function Register() {
               />
             </div>
 
+            {['advocate', 'lawyer', 'law_firm'].includes(formData.profession) && (
+              <div>
+                <label htmlFor="organization" className="mb-1 block text-xs font-semibold uppercase tracking-wider text-gray-700">Organization / Firm (optional)</label>
+                <input id="organization" name="organization" value={formData.organization} onChange={handleChange} placeholder="Law firm or organization" className="w-full rounded-xl border border-gray-300/80 bg-white px-4 py-2.5 text-sm text-gray-900 focus:border-black focus:outline-none" />
+              </div>
+            )}
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label
@@ -201,16 +210,21 @@ function Register() {
                 <span>Show Passwords</span>
               </label>
 
-              {/* Account role selector */}
+              {/* Professional category */}
               <div className="flex items-center gap-2 text-xs text-gray-600">
-                <span>Role:</span>
+                <span>Profession:</span>
                 <select
-                  name="role"
-                  value={formData.role}
+                  name="profession"
+                  value={formData.profession}
                   onChange={handleChange}
                   className="bg-white border border-gray-300 text-gray-900 text-xs rounded-lg px-2 py-1 focus:ring-0 focus:border-black"
                 >
-                  <option value="user">User / Researcher</option>
+                  <option value="advocate">Advocate</option>
+                  <option value="lawyer">Lawyer</option>
+                  <option value="legal_researcher">Legal researcher</option>
+                  <option value="law_student">Law student</option>
+                  <option value="law_firm">Law firm</option>
+                  <option value="other">Other</option>
                 </select>
               </div>
             </div>

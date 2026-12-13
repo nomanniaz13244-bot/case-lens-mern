@@ -27,9 +27,9 @@ export default function Navbar() {
             <span className="text-gray-500">User </span>
             <span className="font-semibold text-black">{user?.fullName || user?.name || 'User'}</span>
           </div>
-          <div className="rounded-xl bg-black px-3 py-2 text-xs font-bold text-white">
+          {user?.role !== 'admin' && <div className="rounded-xl bg-black px-3 py-2 text-xs font-bold text-white">
             <span className="hidden sm:inline">Credits: </span>{user?.credits ?? 0}
-          </div>
+          </div>}
           <button type="button" className="relative rounded-xl border border-[#E5E5E5] bg-white p-2.5 text-black hover:bg-[#F5F5F5]" aria-label="Notifications">
             <span aria-hidden="true">Bell</span>
             <span className="hidden" />

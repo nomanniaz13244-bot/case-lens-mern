@@ -25,7 +25,7 @@ const searchCases = async (req, res) => {
     // ── Strategy 1: MongoDB Full-Text Search ──────────────────────────────────
     // Preferred — uses the text index for fast, relevance-ranked results.
     try {
-      const textQuery = { $text: { $search: searchTerm } };
+      const textQuery = { createdBy: null, $text: { $search: searchTerm } };
 
       total = await LegalCase.countDocuments(textQuery);
       cases = await LegalCase.find(textQuery, {
@@ -48,6 +48,7 @@ const searchCases = async (req, res) => {
 
       const regex = new RegExp(searchTerm, 'i');
       const regexQuery = {
+        createdBy: null,
         $or: [
           { caseTitle: regex },
           { citation: regex },
@@ -93,7 +94,7 @@ const searchCases = async (req, res) => {
 // ─── @access  Public
 const getCaseById = async (req, res) => {
   try {
-    const legalCase = await LegalCase.findById(req.params.id).select('-__v');
+    const legalCase = await LegalCase.findOne({ _id: req.params.id, createdBy: null }).select('-__v');
 
     if (!legalCase) {
       return res.status(404).json({
@@ -121,7 +122,8 @@ const getCaseById = async (req, res) => {
 // ─── @access  Public (disable in production)
 const seedCases = async (req, res) => {
   try {
-    await LegalCase.deleteMany(); // clear existing
+    // Seed only the public precedent corpus; never remove lawyers' workspace cases.
+    await LegalCase.deleteMany({ createdBy: null });
 
     const sampleCases = [
       {

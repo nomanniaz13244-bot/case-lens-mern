@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Draft = require('../models/Draft');
+const DraftTemplate = require('../models/DraftTemplate');
 const { DOCUMENT_TYPES } = Draft;
 const { generateAIResponse } = require('../services/aiService');
 
@@ -71,14 +72,14 @@ const DOCUMENT_SCAFFOLDS = {
 - Close with signature blocks for both parties plus two [Witness Name] witnesses.`,
 };
 
-const buildGeneratePrompt = (documentType, instructions) => `You are a senior Pakistani Advocate. The user will provide raw facts or instructions. You must DRAFT a formal ${documentType}.
+const buildGeneratePrompt = (documentType, instructions, customScaffold) => `You are a senior Pakistani Advocate. The user will provide raw facts or instructions. You must DRAFT a formal ${documentType}.
 
 CRITICAL RULE — CONVERT, DO NOT REPEAT:
 - The user's story is raw input, never part of the final document. Rephrase it into formal legal English with proper pleading language.
 - Do NOT copy the user's sentences, quotations, tone, or phrasing into the draft. Transform them: first-person client narration becomes third-person pleading language ('my client' becomes 'the complainant'/'the petitioner', 'he didn't deliver the goods' becomes 'the respondent failed, neglected and refused to deliver the contracted goods').
 
 Structure — follow the document scaffold exactly:
-${DOCUMENT_SCAFFOLDS[documentType] || DOCUMENT_SCAFFOLDS['Legal Notice']}
+${customScaffold || DOCUMENT_SCAFFOLDS[documentType] || DOCUMENT_SCAFFOLDS['Legal Notice']}
 
 Universally applicable Pakistani drafting rules:
 - Use formal Pakistani legal conventions ("MOST RESPECTFULLY SHOWETH", "It is respectfully prayed that", "PRAYER", "VERIFICATION", "Yours faithfully").
@@ -112,10 +113,13 @@ const generateDraft = async (req, res) => {
       });
     }
 
-    if (!DOCUMENT_TYPES.includes(documentType)) {
+    const customTemplate = DOCUMENT_TYPES.includes(documentType)
+      ? null
+      : await DraftTemplate.findOne({ name: documentType, isActive: true }).select('scaffold').lean();
+    if (!DOCUMENT_TYPES.includes(documentType) && !customTemplate) {
       return res.status(400).json({
         success: false,
-        message: `Unsupported document type. Choose one of: ${DOCUMENT_TYPES.join(', ')}.`,
+        message: 'This document type is not an active drafting template.',
       });
     }
 
@@ -133,7 +137,7 @@ const generateDraft = async (req, res) => {
       });
     }
 
-    const systemPrompt = buildGeneratePrompt(documentType, instructions);
+    const systemPrompt = buildGeneratePrompt(documentType, instructions, customTemplate?.scaffold);
 
     console.log(
       `Draft generate request — type: "${documentType}" | instructions length: ${instructions.length}`
@@ -257,7 +261,10 @@ const editDraft = async (req, res) => {
       await draft.save();
     } else {
       // The user pasted text without generating first — still persist the result.
-      const safeDocumentType = DOCUMENT_TYPES.includes(documentType)
+      const customTemplate = !DOCUMENT_TYPES.includes(documentType)
+        ? await DraftTemplate.findOne({ name: documentType, isActive: true }).select('_id').lean()
+        : null;
+      const safeDocumentType = DOCUMENT_TYPES.includes(documentType) || customTemplate
         ? documentType
         : DOCUMENT_TYPES[0];
 
@@ -284,6 +291,15 @@ const editDraft = async (req, res) => {
         error?.message ||
         'Unable to edit the draft. Please check the AI configuration and try again.',
     });
+  }
+};
+
+const getAvailableTemplates = async (req, res) => {
+  try {
+    const templates = await DraftTemplate.find({ isActive: true }).select('name description').sort({ name: 1 }).lean();
+    return res.json({ success: true, data: templates });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: 'Unable to load draft templates.' });
   }
 };
 
@@ -487,6 +503,7 @@ const toggleDraftPin = async (req, res) => {
 };
 
 module.exports = {
+  getAvailableTemplates,
   generateDraft,
   editDraft,
   getDrafts,

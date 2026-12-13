@@ -24,6 +24,14 @@ const protect = async (req, res, next) => {
         });
       }
 
+      if (!req.user.isActive) {
+        return res.status(403).json({ success: false, message: 'This account has been suspended. Contact an administrator.' });
+      }
+
+      if (req.user.approvalStatus === 'pending' || req.user.approvalStatus === 'rejected') {
+        return res.status(403).json({ success: false, message: req.user.approvalStatus === 'pending' ? 'Your account is waiting for administrator approval.' : 'Your registration was not approved.' });
+      }
+
       return next();
     } catch (error) {
       console.error('Auth Middleware Error:', error.message);
