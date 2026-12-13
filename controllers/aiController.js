@@ -123,7 +123,7 @@ const chatWithAI = async (req, res) => {
     try {
       relevantCases = await LegalCase
         .find(
-          { $text: { $search: effectiveKeywords.join(' ') } },
+          { createdBy: null, $text: { $search: effectiveKeywords.join(' ') } },
           { score: { $meta: 'textScore' } }
         )
         .sort({ score: { $meta: 'textScore' } })
@@ -145,7 +145,7 @@ const chatWithAI = async (req, res) => {
         ];
       });
       if (regexConditions.length > 0) {
-        relevantCases = await LegalCase.find({ $or: regexConditions })
+        relevantCases = await LegalCase.find({ createdBy: null, $or: regexConditions })
           .limit(3)
           .select('caseTitle citation courtName summary keywords -_id');
       }
@@ -237,6 +237,7 @@ const caseSpecificChat = async (req, res) => {
     }
     const legalCase = await LegalCase.findById(caseId);
     if (!legalCase) return res.status(404).json({ success: false, message: 'Case not found.' });
+    if (legalCase.createdBy && String(legalCase.createdBy) !== String(userId)) return res.status(404).json({ success: false, message: 'Case not found.' });
 
     const laws = Array.isArray(legalCase.legalLaws) && legalCase.legalLaws.length
       ? legalCase.legalLaws
@@ -351,6 +352,8 @@ const simpleCaseChat = async (req, res) => {
 
     const legalCase = await LegalCase.findById(caseId);
     if (!legalCase) return res.status(404).json({ success: false, message: 'Case not found.' });
+    const userId = req.user?._id || req.user?.id;
+    if (legalCase.createdBy && String(legalCase.createdBy) !== String(userId)) return res.status(404).json({ success: false, message: 'Case not found.' });
 
     const laws = Array.isArray(legalCase.legalLaws) && legalCase.legalLaws.length
       ? legalCase.legalLaws

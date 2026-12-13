@@ -14,6 +14,7 @@ function Login() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [notice] = useState(location.state?.notice || '');
 
   const redirectPath = location.state?.from?.pathname || '/dashboard';
 
@@ -38,7 +39,7 @@ function Login() {
     try {
       const res = await login(formData.email, formData.password);
       if (res.success) {
-        navigate(redirectPath, { replace: true });
+        navigate(res.user?.role === 'admin' ? '/admin' : redirectPath, { replace: true });
       } else {
         setError(res.message || 'Login failed. Please verify your credentials.');
       }
@@ -77,6 +78,7 @@ function Login() {
               <span className="flex-1 leading-snug">{error}</span>
             </div>
           )}
+          {notice && <div role="status" className="mb-5 rounded-xl border border-green-300 bg-green-50 p-3.5 text-sm text-green-800">{notice}</div>}
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>

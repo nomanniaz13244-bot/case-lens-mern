@@ -2,7 +2,7 @@ const express = require('express');
 const multer = require('multer');
 const path = require('path');
 const router = express.Router();
-const { protect } = require('../middleware/authMiddleware');
+const { protect, admin } = require('../middleware/authMiddleware');
 const {
   createCase,
   getCases,
@@ -52,10 +52,10 @@ const analysisUpload = multer({
 
 router.get('/my-cases', protect, getUserCases);
 router.post('/create-ai', protect, analysisUpload.single('file'), createCaseWithAIAnalysis);
-router.post('/bulk-import', protect, handleCsvUpload, bulkImportCases);
+router.post('/bulk-import', protect, admin, handleCsvUpload, bulkImportCases);
 
 router.route('/')
-  .post(createCase)
-  .get(getCases);
+  .post(protect, admin, createCase)
+  .get(protect, admin, getCases);
 
 module.exports = router;

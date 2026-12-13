@@ -13,7 +13,7 @@ const generateToken = (id) => {
 // @access  Public
 const register = async (req, res) => {
   try {
-    const { fullName, email, password, role } = req.body;
+    const { fullName, email, password, profession, organization } = req.body;
 
     if (!fullName || !email || !password) {
       return res.status(400).json({
@@ -27,6 +27,11 @@ const register = async (req, res) => {
         success: false,
         message: 'Password must be at least 6 characters long',
       });
+    }
+
+    const professions = ['advocate', 'lawyer', 'legal_researcher', 'law_student', 'law_firm', 'other'];
+    if (profession && !professions.includes(profession)) {
+      return res.status(400).json({ success: false, message: 'Please choose a valid profession.' });
     }
 
     // Check if user already exists
@@ -44,22 +49,30 @@ const register = async (req, res) => {
       fullName: fullName.trim(),
       email: normalizedEmail,
       password,
-      role: role && ['user', 'admin'].includes(role) ? role : 'user',
+      // Public registration must never grant administrator privileges.
+      role: 'user',
+      approvalStatus: 'pending',
+      profession: profession || 'other',
+      organization: String(organization || '').trim(),
       credits: 25,
     });
 
-    const token = generateToken(user._id);
-
     return res.status(201).json({
       success: true,
-      message: 'Account registered successfully',
-      token,
+      message: 'Registration submitted. Your account is waiting for administrator approval.',
       user: {
         _id: user._id,
         fullName: user.fullName,
         email: user.email,
         role: user.role,
+        approvalStatus: user.approvalStatus,
+        profession: user.profession,
+        organization: user.organization,
         credits: user.credits,
+        subscriptionPackageName: user.subscriptionPackageName,
+        subscriptionStatus: user.subscriptionStatus,
+        subscriptionStartedAt: user.subscriptionStartedAt,
+        subscriptionEndsAt: user.subscriptionEndsAt,
         createdAt: user.createdAt,
       },
     });
@@ -89,7 +102,7 @@ const login = async (req, res) => {
     const normalizedEmail = email.toLowerCase().trim();
     const user = await User.findOne({ email: normalizedEmail });
 
-    if (!user) {
+    if (!user || !user.isActive) {
       return res.status(401).json({
         success: false,
         message: 'Invalid email or password',
@@ -104,6 +117,13 @@ const login = async (req, res) => {
       });
     }
 
+    if (user.approvalStatus === 'pending') {
+      return res.status(403).json({ success: false, approvalStatus: 'pending', message: 'Your account is waiting for administrator approval.' });
+    }
+    if (user.approvalStatus === 'rejected') {
+      return res.status(403).json({ success: false, approvalStatus: 'rejected', message: 'Your registration was not approved. Please contact an administrator.' });
+    }
+
     const token = generateToken(user._id);
 
     return res.status(200).json({
@@ -115,7 +135,14 @@ const login = async (req, res) => {
         fullName: user.fullName,
         email: user.email,
         role: user.role,
+        approvalStatus: user.approvalStatus || 'approved',
+        profession: user.profession,
+        organization: user.organization,
         credits: user.credits,
+        subscriptionPackageName: user.subscriptionPackageName,
+        subscriptionStatus: user.subscriptionStatus,
+        subscriptionStartedAt: user.subscriptionStartedAt,
+        subscriptionEndsAt: user.subscriptionEndsAt,
         createdAt: user.createdAt,
       },
     });
@@ -148,7 +175,14 @@ const getMe = async (req, res) => {
         fullName: user.fullName,
         email: user.email,
         role: user.role,
+        approvalStatus: user.approvalStatus || 'approved',
+        profession: user.profession,
+        organization: user.organization,
         credits: user.credits,
+        subscriptionPackageName: user.subscriptionPackageName,
+        subscriptionStatus: user.subscriptionStatus,
+        subscriptionStartedAt: user.subscriptionStartedAt,
+        subscriptionEndsAt: user.subscriptionEndsAt,
         createdAt: user.createdAt,
       },
     });

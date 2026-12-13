@@ -2,8 +2,8 @@ import React from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 
-function ProtectedRoute({ children }) {
-  const { token, loading } = useAuth();
+function ProtectedRoute({ children, adminOnly = false }) {
+  const { token, loading, user } = useAuth();
   const location = useLocation();
 
   // ✅ FIX: Check localStorage directly first. If a token is stored we can render
@@ -17,6 +17,12 @@ function ProtectedRoute({ children }) {
 
   // If we already have a token, render the page immediately — no spinner needed.
   if (storedToken) {
+    if (adminOnly && user?.role !== 'admin') {
+      return <Navigate to="/dashboard" replace />;
+    }
+    if (user?.role === 'admin' && location.pathname === '/dashboard') {
+      return <Navigate to="/admin" replace />;
+    }
     return children;
   }
 

@@ -1,11 +1,13 @@
+require('dotenv').config();
 const express = require('express');
-const dotenv = require('dotenv');
 const cors = require('cors');
+
 const connectDB = require('./config/db');
 const searchRoutes = require('./routes/searchRoutes');
 const { seedCases } = require('./controllers/searchController');
 const adminCaseRoutes = require('./routes/adminCaseRoutes');
 const authRoutes = require('./routes/authRoutes');
+const adminRoutes = require('./routes/adminRoutes');
 const aiRoutes = require('./routes/aiRoutes');
 const chatRoutes = require('./routes/chatRoutes');
 const workspaceRoutes = require('./routes/workspaceRoutes');
@@ -17,7 +19,6 @@ const dictionaryRoutes = require('./routes/dictionaryRoutes');
 const { seedDictionary } = require('./scripts/seedDictionary');
 
 // Load environment variables from .env file
-dotenv.config();
 
 console.log(`🤖 AI Provider set to: ${String(process.env.AI_PROVIDER || 'gemini').trim().toLowerCase()}`);
 
@@ -49,6 +50,7 @@ app.get('/', (req, res) => {
 
 // Authentication Module
 app.use('/api/auth', authRoutes);
+app.use('/api/admin', adminRoutes);
 
 // Legal Search Module
 app.use('/api/search', searchRoutes);

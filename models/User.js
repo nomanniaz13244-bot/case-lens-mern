@@ -29,10 +29,33 @@ const userSchema = new mongoose.Schema(
       enum: ['user', 'admin'],
       default: 'user',
     },
+    approvalStatus: {
+      type: String,
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'approved',
+    },
+    profession: {
+      type: String,
+      enum: ['advocate', 'lawyer', 'legal_researcher', 'law_student', 'law_firm', 'other'],
+      default: 'other',
+    },
+    organization: { type: String, trim: true, default: '' },
+    subscriptionPackageId: { type: mongoose.Schema.Types.ObjectId, ref: 'SubscriptionPackage', default: null },
+    subscriptionPackageName: { type: String, trim: true, default: '' },
+    subscriptionStatus: { type: String, enum: ['free', 'active', 'expired', 'cancelled'], default: 'free' },
+    subscriptionStartedAt: { type: Date, default: null },
+    subscriptionEndsAt: { type: Date, default: null },
     credits: {
       type: Number,
       default: 25,
       min: 0,
+    },
+    creditsUsed: { type: Number, default: 0, min: 0 },
+    packageCreditsGranted: { type: Number, default: 0, min: 0 },
+    packageCreditsInitialized: { type: Boolean, default: false },
+    isActive: {
+      type: Boolean,
+      default: true,
     },
   },
   {

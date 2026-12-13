@@ -76,13 +76,14 @@ export const AuthProvider = ({ children }) => {
       const res = await axios.post('/api/auth/login', { email, password });
       if (res.data?.success) {
         const { token: receivedToken, user: receivedUser } = res.data;
+        if (!receivedToken || !receivedUser) return { success: true, pendingApproval: true, message: res.data.message };
         setToken(receivedToken);
         setUser(receivedUser);
         localStorage.setItem(TOKEN_KEY, receivedToken);
         localStorage.setItem(FALLBACK_TOKEN_KEY, receivedToken);
         localStorage.setItem(USER_KEY, JSON.stringify(receivedUser));
         applyAuthHeader(receivedToken);
-        return { success: true, user: receivedUser };
+        return { success: true, pendingApproval: false, user: receivedUser };
       }
       return { success: false, message: res.data?.message || 'Login failed' };
     } catch (err) {
@@ -91,18 +92,19 @@ export const AuthProvider = ({ children }) => {
     }
   };
 
-  const register = async (fullName, email, password, role = 'user') => {
+  const register = async (fullName, email, password, profession = 'other', organization = '') => {
     try {
-      const res = await axios.post('/api/auth/register', { fullName, email, password, role });
+      const res = await axios.post('/api/auth/register', { fullName, email, password, profession, organization });
       if (res.data?.success) {
         const { token: receivedToken, user: receivedUser } = res.data;
+        if (!receivedToken || !receivedUser) return { success: true, pendingApproval: true, message: res.data.message };
         setToken(receivedToken);
         setUser(receivedUser);
         localStorage.setItem(TOKEN_KEY, receivedToken);
         localStorage.setItem(FALLBACK_TOKEN_KEY, receivedToken);
         localStorage.setItem(USER_KEY, JSON.stringify(receivedUser));
         applyAuthHeader(receivedToken);
-        return { success: true, user: receivedUser };
+        return { success: true, pendingApproval: false, user: receivedUser };
       }
       return { success: false, message: res.data?.message || 'Registration failed' };
     } catch (err) {

@@ -5,6 +5,7 @@ import AIChat from './pages/AIChat';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
+import Admin from './pages/Admin';
 import CaseDetail from './pages/CaseDetail';
 import CaseWorkspace from './pages/CaseWorkspace';
 import LegalDrafting from './pages/LegalDrafting';
@@ -23,6 +24,7 @@ import SidePanel from './components/SidePanel';
 import ProtectedRoute from './components/ProtectedRoute';
 
 const protectedPage = (page) => <ProtectedRoute>{page}</ProtectedRoute>;
+const adminPage = (page) => <ProtectedRoute adminOnly>{page}</ProtectedRoute>;
 
 export default function App() {
   return (
@@ -35,8 +37,8 @@ export default function App() {
             <div className="min-w-0 flex-1 flex flex-col overflow-hidden">
               <Routes>
                 <Route path="/" element={<div className="flex-1 overflow-y-auto"><Search /></div>} />
-                <Route path="/admin" element={<Navigate to="/dashboard" replace />} />
-                <Route path="/admin/*" element={<Navigate to="/dashboard" replace />} />
+                <Route path="/admin" element={adminPage(<Admin />)} />
+                <Route path="/admin/*" element={adminPage(<Admin />)} />
                 <Route path="/workspace" element={protectedPage(<CaseWorkspace />)} />
                 <Route path="/my-cases" element={protectedPage(<MyCases />)} />
                 <Route path="/ai-chat" element={protectedPage(<AIChat />)} />

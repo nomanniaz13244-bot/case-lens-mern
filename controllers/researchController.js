@@ -51,7 +51,7 @@ const searchResearch = async (req, res) => {
         ? Statute.find({ $or: statuteConditions }).limit(10).select('-__v -keywords').lean()
         : Promise.resolve([]),
       caseConditions.length
-        ? LegalCase.find({ $or: caseConditions })
+        ? LegalCase.find({ createdBy: null, $or: caseConditions })
             .sort({ createdAt: -1 })
             .limit(5)
             .select('caseTitle citation courtName summary facts verdict legalLaws createdAt')
