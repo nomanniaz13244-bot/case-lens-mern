@@ -9,6 +9,7 @@ const {
   extractPrinciples,
   defineTerm,
   getCaseChatHistory,
+  toggleMessageStar,
 } = require('../controllers/aiController');
 const { protect } = require('../middleware/authMiddleware');
 
@@ -20,5 +21,6 @@ router.post('/explain-law', protect, explainLaw);
 router.post('/summarize-judgment', protect, summarizeJudgment);
 router.post('/extract-principles', protect, extractPrinciples);
 router.post('/define-term', defineTerm);
+router.patch('/case-chat/:caseId/star/:messageIndex', protect, toggleMessageStar);
 
 module.exports = router;

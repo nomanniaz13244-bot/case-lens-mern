@@ -1,164 +1,98 @@
 import React, { useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useNavigate, Link } from 'react-router-dom';
+import axios from 'axios';
+import { Scale, ArrowRight, Mail, Lock } from 'lucide-react';
 
-function Login() {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const { login } = useAuth();
-
-  const [formData, setFormData] = useState({
-    email: '',
-    password: '',
-  });
-  const [showPassword, setShowPassword] = useState(false);
+export default function Login() {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const redirectPath = location.state?.from?.pathname || '/dashboard';
-
-  const handleChange = (e) => {
-    setFormData((prev) => ({
-      ...prev,
-      [e.target.name]: e.target.value,
-    }));
-    if (error) setError('');
-  };
+  const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.email || !formData.password) {
-      setError('Please fill in both email and password.');
+    if (!email || !password) {
+      setError('Please fill in all fields.');
       return;
     }
 
-    setLoading(true);
-    setError('');
-
     try {
-      const res = await login(formData.email, formData.password);
-      if (res.success) {
-        navigate(redirectPath, { replace: true });
-      } else {
-        setError(res.message || 'Login failed. Please verify your credentials.');
-      }
+      setLoading(true);
+      setError(null);
+      const response = await axios.post('/api/auth/login', { email, password });
+      
+      localStorage.setItem('token', response.data.token);
+      localStorage.setItem('case_lens_token', response.data.token);
+      
+      navigate('/dashboard');
     } catch (err) {
-      setError('An unexpected error occurred. Please try again.');
+      setError(err.response?.data?.message || 'Invalid email or password.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="flex-1 min-h-[calc(100vh-3.5rem)] flex items-center justify-center p-4 sm:p-6 bg-[#F5F5F5] text-gray-900">
+    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md">
-        {/* Header / Brand Card */}
+        
+        {/* Logo */}
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl  bg-black shadow-sm  mb-4 ring-1 ring-white/10">
-            <span className="text-2xl">⚖️</span>
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-black rounded-2xl mb-4">
+            <Scale className="w-8 h-8 text-white" />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
-            Sign In to Case Lens AI
-          </h1>
-          <p className="mt-2 text-sm text-gray-600">
-            Access your legal intelligence suite, search cases, and chat with AI
-          </p>
+          <h1 className="text-3xl font-bold text-black mb-2">Welcome Back</h1>
+          <p className="text-gray-500">Sign in to access your legal workspace</p>
         </div>
 
-        {/* Card Container */}
-        <div className="bg-white backdrop-blur-xl border border-gray-300 rounded-2xl p-6 sm:p-8 shadow-sm shadow-black/60 relative overflow-hidden">
-          {/* Subtle top ambient glow */}
-          <div className="absolute -top-24 -left-20 w-48 h-48 bg-white rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-24 -right-20 w-48 h-48 bg-white rounded-full blur-3xl pointer-events-none" />
-
+        {/* Login Card */}
+        <div className="bg-white border border-gray-200 rounded-2xl p-8 shadow-sm">
           {error && (
-            <div className="mb-5 p-3.5 rounded-xl border border-red-300 bg-red-50 text-red-700 text-sm flex items-start gap-2.5 animate-fadeIn">
-              <span className="text-base leading-none">⚠️</span>
-              <span className="flex-1 leading-snug">{error}</span>
+            <div className="bg-red-50 text-red-600 p-3 rounded-lg mb-6 text-sm border border-red-100">
+              {error}
             </div>
           )}
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label
-                htmlFor="email"
-                className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1.5"
-              >
-                Email Address
-              </label>
+              <label className="block text-sm font-bold text-gray-700 mb-1">Email Address</label>
               <div className="relative">
+                <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
                 <input
-                  id="email"
-                  name="email"
                   type="email"
-                  autoComplete="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@lawfirm.com"
+                  className="w-full bg-gray-50 border border-gray-300 text-black rounded-lg pl-10 pr-4 py-3 focus:outline-none focus:border-black transition-colors"
                   required
-                  value={formData.email}
-                  onChange={handleChange}
-                  placeholder="name@lawfirm.com"
-                  className="w-full px-4 py-2.5 bg-white border border-gray-300/80 rounded-xl text-gray-900 placeholder-gray-400 text-sm focus:outline-none focus:ring-0 focus:border-black focus:border-transparent transition-all"
                 />
               </div>
             </div>
 
             <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label
-                  htmlFor="password"
-                  className="block text-xs font-semibold uppercase tracking-wider text-gray-700"
-                >
-                  Password
-                </label>
-              </div>
+              <label className="block text-sm font-bold text-gray-700 mb-1">Password</label>
               <div className="relative">
+                <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
                 <input
-                  id="password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="current-password"
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  className="w-full bg-gray-50 border border-gray-300 text-black rounded-lg pl-10 pr-4 py-3 focus:outline-none focus:border-black transition-colors"
                   required
-                  value={formData.password}
-                  onChange={handleChange}
-                  placeholder="••••••••"
-                  className="w-full px-4 py-2.5 bg-white border border-gray-300/80 rounded-xl text-gray-900 placeholder-gray-400 text-sm focus:outline-none focus:ring-0 focus:border-black focus:border-transparent transition-all pr-10"
                 />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-600 hover:text-gray-900 text-xs focus:outline-none"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
-                >
-                  {showPassword ? 'Hide' : 'Show'}
-                </button>
               </div>
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 px-4  bg-black hover:bg-gray-800 text-white font-semibold rounded-xl shadow-sm focus:outline-none focus:ring-0 focus:border-black disabled:opacity-60 disabled:cursor-not-allowed transition-all duration-200 flex items-center justify-center gap-2"
+              className="w-full bg-black text-white font-bold py-3 rounded-lg hover:bg-gray-800 transition-colors disabled:opacity-70 flex items-center justify-center gap-2"
             >
               {loading ? (
                 <>
-                  <svg
-                    className="animate-spin -ml-1 mr-2 h-4 w-4 text-white"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                  >
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    />
-                  </svg>
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
                   <span>Authenticating...</span>
                 </>
               ) : (
@@ -167,22 +101,17 @@ function Login() {
             </button>
           </form>
 
-          {/* Divider */}
-          <div className="mt-6 pt-6 border-t border-gray-300 text-center">
+          <div className="mt-8 text-center">
             <p className="text-sm text-gray-600">
               Don't have an account?{' '}
-              <Link
-                to="/register"
-                className="bg-white bg-white font-semibold transition-colors underline-offset-4 hover:underline"
-              >
-                Create Account
+              <Link to="/register" className="font-bold text-black hover:underline inline-flex items-center gap-1">
+                Create Account <ArrowRight className="w-4 h-4" />
               </Link>
             </p>
           </div>
         </div>
+        
       </div>
     </div>
   );
 }
-
-export default Login;

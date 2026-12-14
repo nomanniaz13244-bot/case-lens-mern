@@ -1,55 +1,79 @@
-const express = require('express');
 const multer = require('multer');
-const path = require('path');
+const express = require('express');
 const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
+
+// Multer configuration for CSV bulk import (disk storage with uploads directory)
+const csvUpload = multer({ dest: 'uploads/' });
+const handleCsvUpload = csvUpload.single('file');
+
+// Controller imports
 const {
+  uploadDocument,
+  getAdminStats,
+  getAllUsers,
   createCase,
   getCases,
   bulkImportCases,
   createCaseWithAIAnalysis,
+  createWorkspaceCase,
   getUserCases,
+  getMyCases,
+  getCaseById,
+  deleteUserCase,
 } = require('../controllers/adminCaseController');
 
-const uploadCsv = multer({
-  storage: multer.memoryStorage(),
-  limits: {
-    fileSize: 50 * 1024 * 1024,
-    files: 1,
-  },
-  fileFilter: (req, file, callback) => {
-    if (path.extname(file.originalname).toLowerCase() !== '.csv') {
-      callback(new Error('Only .csv files are allowed.'));
-      return;
-    }
-    callback(null, true);
-  },
-});
-
-const handleCsvUpload = (req, res, next) => {
-  uploadCsv.single('file')(req, res, (error) => {
-    if (error) {
-      return res.status(400).json({
-        success: false,
-        message:
-          error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE'
-            ? 'CSV file must be 50 MB or smaller.'
-            : error.message,
-      });
-    }
-    next();
-  });
-};
-
-const analysisUpload = multer({
+// Multer configuration for workspace uploads (PDF, images, text) - memory storage
+const workspaceUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 20 * 1024 * 1024, files: 1 },
   fileFilter: (req, file, callback) => {
-    const allowed = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp', 'text/plain'];
-    callback(allowed.includes(file.mimetype) ? null : new Error('Only PDF, image, or text files are allowed.'), allowed.includes(file.mimetype));
+    const allowed = [
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+      'image/webp',
+      'text/plain',
+    ];
+    callback(
+      allowed.includes(file.mimetype) ? null : new Error('Only PDF, image, or text files are allowed.'),
+      allowed.includes(file.mimetype) ? true : false);
   },
 });
 
+// Multer configuration for AI analysis file uploads - memory storage
+const analysisUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024, files: 1 },
+  fileFilter: (req, file, callback) => {
+    const allowed = [
+      'application/pdf',
+      'image/jpeg',
+      'image/png',
+      'text/plain',
+    ];
+    callback(
+      allowed.includes(file.mimetype) ? null : new Error('Only PDF, PNG, JPG, or text files are allowed.'),
+      allowed.includes(file.mimetype) ? true : false);
+  },
+});
+
+// @desc    Upload a document (PDF, image, text)
+// @route   POST /api/workspace/upload
+// @access  Protected (login required)
+router.post('/upload', protect, workspaceUpload.single('file'), uploadDocument);
+
+// @desc    Get admin statistics
+// @route   GET /api/admin/stats
+// @access  Admin (protected + role check)
+router.get('/stats', protect, getAdminStats);
+
+// @desc    Get all users
+// @route   GET /api/admin/users
+// @access  Admin (protected + role check)
+router.get('/users', protect, getAllUsers);
+
+// Existing routes
 router.get('/my-cases', protect, getUserCases);
 router.post('/create-ai', protect, analysisUpload.single('file'), createCaseWithAIAnalysis);
 router.post('/bulk-import', protect, handleCsvUpload, bulkImportCases);
@@ -57,5 +81,10 @@ router.post('/bulk-import', protect, handleCsvUpload, bulkImportCases);
 router.route('/')
   .post(createCase)
   .get(getCases);
+
+// @desc    Get a case by ID
+// @route   GET /api/workspace/case/:caseId
+// @access  Protected
+router.get('/case/:caseId', protect, getCaseById);
 
 module.exports = router;

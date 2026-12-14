@@ -1,5 +1,6 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import {
   Bot,
   BookOpen,
@@ -8,6 +9,7 @@ import {
   FolderPlus,
   Gavel,
   LayoutDashboard,
+  Scale,
   Search,
 } from 'lucide-react';
 
@@ -29,21 +31,43 @@ const groups = [
 ];
 
 export default function SidePanel() {
+  const { user, isAuthenticated } = useAuth();
+  const adminLinkVisible = isAuthenticated && user?.role === 'admin';
+
   return (
-    <aside className="hidden w-[265px] flex-shrink-0 border-r border-[#E5E5E5] bg-white md:flex md:flex-col">
+    <aside className="hidden w-[265px] flex-shrink-0 border-r border-gray-200 bg-gray-50 text-gray-900 md:flex md:flex-col">
       <div className="px-5 py-6">
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-black text-lg text-white">CL</div>
-          <div><p className="text-sm font-bold text-black">Case Lens</p><p className="text-[10px] uppercase tracking-[0.18em] text-gray-500">Legal Intelligence</p></div>
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-gray-300 bg-gray-100 text-gray-700 shadow-[0_0_16px_rgba(0,0,0,0.05)]">
+            <Scale className="h-4.5 w-4.5" aria-hidden="true" />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-gray-900">Case Lens</p>
+            <p className="font-mono text-[10px] uppercase tracking-[0.18em] text-gray-500">
+              Legal Intelligence
+            </p>
+          </div>
         </div>
       </div>
       <nav className="flex-1 overflow-y-auto px-3 pb-5" aria-label="Primary navigation">
         {groups.map((group) => (
           <div key={group.title} className="mb-5">
-            <p className="mb-2 px-3 text-[9px] font-bold tracking-[0.18em] text-gray-500">{group.title}</p>
+            <p className="mb-2 px-3 font-mono text-[9px] font-bold tracking-[0.18em] text-gray-400">
+              {group.title}
+            </p>
             <div className="space-y-1">
               {group.links.map((link) => (
-                <NavLink key={link.to} to={link.to} className={({ isActive }) => `flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition ${isActive ? 'bg-black text-white shadow-sm' : 'text-black hover:bg-[#F5F5F5]'}`}>
+                <NavLink
+                  key={link.to}
+                  to={link.to}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition ${
+                      isActive
+                        ? 'bg-black text-white'
+                        : 'border border-gray-300 hover:bg-gray-100 hover:text-gray-900'
+                    }`
+                  }
+                >
                   <link.icon size={18} strokeWidth={1.8} aria-hidden="true" />
                   {link.label}
                 </NavLink>
@@ -52,7 +76,22 @@ export default function SidePanel() {
           </div>
         ))}
       </nav>
-      <div className="border-t border-[#E5E5E5] px-5 py-4 text-[11px] text-gray-500">Secure Legal Workspace</div>
+      {adminLinkVisible && (
+        <div className="border-t border-gray-200 px-5 py-4 font-mono text-[11px] text-gray-400">
+          <span className="inline-flex items-center gap-2">
+            <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]" />
+            <NavLink to="/admin" className="text-gray-300 hover:text-gray-100 transition-colors">
+              Admin Panel
+            </NavLink>
+          </span>
+        </div>
+      )}
+      <div className="border-t border-gray-200 px-5 py-4 font-mono text-[11px] text-gray-400">
+        <span className="inline-flex items-center gap-2">
+          <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]" />
+          Secure Legal Workspace
+        </span>
+      </div>
     </aside>
   );
 }

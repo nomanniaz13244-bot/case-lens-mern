@@ -1,24 +1,24 @@
 @import "tailwindcss";
 
 @theme {
-  --color-app-bg: #F5F5F5;
-  --color-app-text: #1A1A1A;
-  --color-shell-bg: #FFFFFF;
-  --color-map-bg: #0B1120;
-  --color-border: #E5E5E5;
-  --color-navy-50: #eef3fb;
-  --color-navy-100: #d8e3f4;
-  --color-navy-200: #b3c7e8;
-  --color-navy-300: #85a3d6;
-  --color-navy-400: #557dbf;
-  --color-navy-500: #335da3;
-  --color-navy-600: #254a86;
-  --color-navy-700: #1c3a6b;
-  --color-navy-800: #142c53;
-  --color-navy-900: #0b1f3a;
-  --color-navy-950: #061530;
+  --color-app-bg: #ffffff;
+  --color-app-text: #1a1a1a;
+  --color-shell-bg: #f8f9fa;
+  --color-map-bg: #ffffff;
+  --color-border: #dee2e6;
+  --color-navy-50: #f8f9fa;
+  --color-navy-100: #e9ecef;
+  --color-navy-200: #dee2e6;
+  --color-navy-300: #ced4da;
+  --color-navy-400: #adb5bd;
+  --color-navy-500: #6c757d;
+  --color-navy-600: #495057;
+  --color-navy-700: #343a40;
+  --color-navy-800: #212529;
+  --color-navy-900: #14181d;
+  --color-navy-950: #000000;
 
-  --font-sans: "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
+  --font-sans: "Inter", "Segoe UI", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
     Roboto, Helvetica, Arial, sans-serif;
 }
 
@@ -28,24 +28,34 @@ body,
   min-height: 100%;
 }
 
-body {
-  margin: 0;
-  background-color: #F5F5F5;
-  color: #1A1A1A;
-}
+@layer base {
+  body {
+    margin: 0;
+    background-color: #ffffff;
+    color: #1a1a1a;
+    font-feature-settings: "rlig" on, "calt" on;
+  }
 
-input,
-textarea,
-select {
-  color: #1A1A1A;
-  background-color: #ffffff;
-}
+  input,
+  textarea,
+  select {
+    color: #1a1a1a;
+    background-color: #ffffff;
+    border-color: #adb5bd;
+    color-scheme: light;
+  }
 
-button,
-input,
-textarea,
-select {
-  font-family: inherit;
+  button {
+    border-width: 1px;
+  }
+
+  .btn-primary {
+    @apply bg-black text-white hover:bg-gray-900;
+  }
+
+  .btn-secondary {
+    @apply bg-white text-black border border-gray-300 hover:bg-gray-50;
+  }
 }
 
 /* Legal Dictionary — Urdu (Nastaliq) typography */
@@ -90,8 +100,7 @@ select {
 }
 
 .line-stroke {
-  stroke: cyan;
+  stroke: #1a1a1a;
   stroke-width: 2;
   stroke-linecap: round;
 }
-

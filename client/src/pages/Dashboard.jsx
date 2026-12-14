@@ -1,66 +1,145 @@
-import React from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import React, { useEffect, useState } from 'react';
+import axios from 'axios';
+import { useNavigate } from 'react-router-dom';
+import { Briefcase, FileText, Sparkles, TrendingUp, Plus } from 'lucide-react';
+
+const getAuthToken = () => localStorage.getItem('case_lens_token') || localStorage.getItem('token');
 
 export default function Dashboard() {
-  const { user, token, loading, logout } = useAuth();
+  const [stats, setStats] = useState({ cases: 0, drafts: 0, credits: 25 });
+  const [recentCases, setRecentCases] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
   const navigate = useNavigate();
 
-  if (loading) return <div className="flex flex-1 items-center justify-center bg-[#F5F5F5] text-[#1A1A1A]">Loading...</div>;
-
-  const handleLogout = () => { logout(); navigate('/login'); };
-  const cards = [
-    { to: '/', title: 'Legal Case Search', text: 'Search judgments and legal precedents across the case repository.', icon: '⌕' },
-    { to: '/ai-chat', title: 'AI Legal Assistant', text: 'Analyze statutes, precedents and legal questions with the AI assistant.', icon: 'AI' },
-    { to: '/workspace', title: 'Case Workspace', text: 'Create a case and explore its evidence, laws and supporting authorities.', icon: '+' },
-  ];
+  // Safe fetch function
+  useEffect(() => {
+    const fetchDashboardData = async () => {
+      try {
+        setLoading(true);
+        const token = getAuthToken();
+        
+        // Fetch cases
+        const casesRes = await axios.get('/api/workspace/my-cases', {
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        
+        const casesData = casesRes.data?.data || casesRes.data || [];
+        const safeCases = Array.isArray(casesData) ? casesData : [];
+        
+        setRecentCases(safeCases.slice(0, 3));
+        setStats(prev => ({ ...prev, cases: safeCases.length }));
+        
+      } catch (err) {
+        console.error('Dashboard fetch error:', err);
+        // Don't crash, just show error
+        setError('Could not load your cases. Please check your connection.');
+      } finally {
+        setLoading(false);
+      }
+    };
+    
+    fetchDashboardData();
+  }, []);
 
   return (
-    <main className="flex-1 overflow-y-auto bg-[#F5F5F5] text-[#1A1A1A] p-4 sm:p-8">
-      <div className="mx-auto max-w-6xl space-y-8">
-        <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm sm:p-8">
-          <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
-            <div>
-              <p className="mb-2 text-xs font-bold uppercase tracking-widest text-[#000000]">Active Legal Session</p>
-              <h1 className="text-3xl font-bold text-[#1A1A1A]">Welcome, {user?.fullName || 'Counsel'}!</h1>
-              <p className="mt-2 max-w-xl text-sm text-gray-600">Your Case Lens AI command center for case research, analysis, drafting and workspace management.</p>
-            </div>
-            <div className="flex items-center gap-3 rounded-xl border border-gray-200 bg-[#F5F5F5] p-4">
-              <div><p className="text-xs text-gray-600">Available Credits</p><p className="text-2xl font-bold text-[#000000]">{user?.credits ?? 25}</p></div>
-              <button onClick={handleLogout} className="rounded-lg bg-[#000000] px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800">Logout</button>
-            </div>
+    <div className="min-h-screen bg-gray-50 p-8">
+      <div className="max-w-6xl mx-auto">
+        
+        {/* Header */}
+        <div className="flex justify-between items-center mb-8">
+          <div>
+            <p className="text-xs text-gray-500 font-bold uppercase tracking-widest mb-1">Welcome Back</p>
+            <h1 className="text-3xl font-bold text-black">Legal Dashboard</h1>
           </div>
-        </section>
+          <button
+            onClick={() => navigate('/workspace')}
+            className="bg-black text-white px-6 py-3 rounded-lg font-bold hover:bg-gray-800 transition-colors flex items-center gap-2"
+          >
+            <Plus className="w-5 h-5" /> New Case
+          </button>
+        </div>
 
-        <section>
-          <h2 className="mb-4 text-lg font-bold">Quick Workspaces</h2>
-          <div className="grid gap-5 md:grid-cols-3">
-            {cards.map((card) => (
-              <Link key={card.to} to={card.to} className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm transition hover:border-[#000000]">
-                <div className="mb-4 flex h-11 w-11 items-center justify-center rounded-xl border border-gray-200 bg-[#F5F5F5] text-sm font-bold text-[#000000]">{card.icon}</div>
-                <h3 className="font-bold text-[#1A1A1A]">{card.title}</h3>
-                <p className="mt-2 text-sm leading-relaxed text-gray-600">{card.text}</p>
-                <span className="mt-5 block text-xs font-bold text-[#000000]">Open workspace &rarr;</span>
-              </Link>
-            ))}
+        {/* Error Message */}
+        {error && (
+          <div className="bg-red-50 border border-red-200 text-red-600 p-4 rounded-lg mb-6">
+            {error}
           </div>
-        </section>
+        )}
 
-        <section className="grid gap-6 lg:grid-cols-3">
-          <div className="rounded-2xl border border-gray-200 bg-white p-6 lg:col-span-2">
-            <h3 className="mb-4 font-bold">Account Profile</h3>
-            <div className="grid gap-4 sm:grid-cols-2">
-              <div className="rounded-xl border border-gray-200 bg-[#F5F5F5] p-4"><p className="text-xs text-gray-600">Legal Counsel</p><p className="mt-1 font-semibold">{user?.fullName || 'User'}</p></div>
-              <div className="rounded-xl border border-gray-200 bg-[#F5F5F5] p-4"><p className="text-xs text-gray-600">Registered Email</p><p className="mt-1 font-medium">{user?.email || 'Not available'}</p></div>
+        {/* Stats Cards */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+          <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
+            <div className="flex items-center gap-4">
+              <div className="p-3 bg-black rounded-lg">
+                <Briefcase className="w-6 h-6 text-white" />
+              </div>
+              <div>
+                <p className="text-gray-500 text-sm font-medium">Total Cases</p>
+                <p className="text-2xl font-bold text-black">{stats.cases}</p>
+              </div>
             </div>
           </div>
-          <div className="rounded-2xl border border-gray-200 bg-white p-6">
-            <h3 className="font-bold">Account Status</h3>
-            <p className="mt-3 text-sm text-gray-600">Role: <span className="font-semibold text-[#1A1A1A]">{user?.role || 'User'}</span></p>
-            <p className="mt-2 text-sm text-gray-600">Workspace: <span className="font-semibold text-[#000000]">Active</span></p>
+
+          <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
+            <div className="flex items-center gap-4">
+              <div className="p-3 bg-black rounded-lg">
+                <FileText className="w-6 h-6 text-white" />
+              </div>
+              <div>
+                <p className="text-gray-500 text-sm font-medium">Legal Drafts</p>
+                <p className="text-2xl font-bold text-black">{stats.drafts}</p>
+              </div>
+            </div>
           </div>
-        </section>
+
+          <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
+            <div className="flex items-center gap-4">
+              <div className="p-3 bg-black rounded-lg">
+                <Sparkles className="w-6 h-6 text-white" />
+              </div>
+              <div>
+                <p className="text-gray-500 text-sm font-medium">AI Credits</p>
+                <p className="text-2xl font-bold text-black">{stats.credits}</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Recent Cases */}
+        <div className="bg-white border border-gray-200 rounded-xl p-6 shadow-sm">
+          <h2 className="text-xl font-bold text-black mb-4 flex items-center gap-2">
+            <TrendingUp className="w-5 h-5" /> Recent Cases
+          </h2>
+          
+          {loading ? (
+            <p className="text-gray-500">Loading cases...</p>
+          ) : recentCases.length === 0 ? (
+            <div className="text-center py-10">
+              <p className="text-gray-500 mb-4">No cases yet. Start by creating a new one.</p>
+              <button
+                onClick={() => navigate('/workspace')}
+                className="bg-black text-white px-6 py-2 rounded-lg font-bold hover:bg-gray-800"
+              >
+                Create First Case
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-3">
+              {recentCases.map((c) => (
+                <div
+                  key={c._id}
+                  onClick={() => navigate(`/case-detail/${c._id}`)}
+                  className="p-4 border border-gray-200 rounded-lg hover:border-black hover:bg-gray-50 transition-all cursor-pointer"
+                >
+                  <h3 className="font-bold text-black">{c.caseTitle || 'Untitled Case'}</h3>
+                  <p className="text-sm text-gray-500 line-clamp-1">{c.summary || 'No summary'}</p>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
-    </main>
+    </div>
   );
 }

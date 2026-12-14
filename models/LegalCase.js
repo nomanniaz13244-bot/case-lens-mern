@@ -36,6 +36,12 @@ const LegalCaseSchema = new mongoose.Schema(
       default: 'General',
     },
 
+    status: {
+      type: String,
+      enum: ['Open', 'In Progress', 'Closed'],
+      default: 'Open',
+    },
+
     summary: {
       type: String,
       required: [true, 'Case summary is required'],
@@ -113,6 +119,12 @@ const LegalCaseSchema = new mongoose.Schema(
     },
 
     createdBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      index: true,
+    },
+
+    userId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: 'User',
       index: true,

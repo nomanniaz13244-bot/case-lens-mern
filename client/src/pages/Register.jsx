@@ -1,246 +1,114 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
+import { useNavigate, Link } from 'react-router-dom';
+import axios from 'axios';
+import { Scale, ArrowRight, Mail, Lock, User } from 'lucide-react';
 
-function Register() {
-  const navigate = useNavigate();
-  const { register } = useAuth();
-
-  const [formData, setFormData] = useState({
-    fullName: '',
-    email: '',
-    password: '',
-    confirmPassword: '',
-    role: 'user',
-  });
-  const [showPassword, setShowPassword] = useState(false);
+export default function Register() {
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-
-  const handleChange = (e) => {
-    setFormData((prev) => ({
-      ...prev,
-      [e.target.name]: e.target.value,
-    }));
-    if (error) setError('');
-  };
+  const navigate = useNavigate();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-
-    if (!formData.fullName.trim()) {
-      setError('Please provide your full name.');
-      return;
-    }
-
-    if (!formData.email.trim()) {
-      setError('Please provide a valid email address.');
-      return;
-    }
-
-    if (!formData.password) {
-      setError('Please provide a password.');
-      return;
-    }
-
-    if (formData.password.length < 6) {
+    if (password.length < 6) {
       setError('Password must be at least 6 characters long.');
       return;
     }
 
-    if (formData.password !== formData.confirmPassword) {
-      setError('Passwords do not match. Please verify.');
-      return;
-    }
-
-    setLoading(true);
-    setError('');
-
     try {
-      const res = await register(
-        formData.fullName.trim(),
-        formData.email.trim(),
-        formData.password,
-        formData.role
-      );
-
-      if (res.success) {
-        navigate('/dashboard', { replace: true });
-      } else {
-        setError(res.message || 'Registration failed. Please try again.');
-      }
+      setLoading(true);
+      setError(null);
+      const response = await axios.post('/api/auth/register', { fullName, email, password });
+      
+      localStorage.setItem('token', response.data.token);
+      localStorage.setItem('case_lens_token', response.data.token);
+      
+      navigate('/dashboard');
     } catch (err) {
-      setError('An unexpected error occurred during registration.');
+      setError(err.response?.data?.message || 'Registration failed. Please try again.');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="flex-1 min-h-[calc(100vh-3.5rem)] flex items-center justify-center p-4 sm:p-6 bg-[#F5F5F5] text-gray-900">
+    <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md">
-        {/* Header / Brand Card */}
-        <div className="text-center mb-6">
-          <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl  bg-black shadow-sm  mb-3 ring-1 ring-white/10">
-            <span className="text-2xl">⚖️</span>
+        
+        {/* Logo */}
+        <div className="text-center mb-8">
+          <div className="inline-flex items-center justify-center w-16 h-16 bg-black rounded-2xl mb-4">
+            <Scale className="w-8 h-8 text-white" />
           </div>
-          <h1 className="text-2xl sm:text-3xl font-extrabold text-gray-900 tracking-tight">
-            Create an Account
-          </h1>
-          <p className="mt-1.5 text-sm text-gray-600">
-            Join Case Lens AI & claim 25 complimentary AI legal credits
-          </p>
+          <h1 className="text-3xl font-bold text-black mb-2">Create an Account</h1>
+          <p className="text-gray-500">Join CaseLens AI and get 25 free credits</p>
         </div>
 
-        {/* Card Container */}
-        <div className="bg-white backdrop-blur-xl border border-gray-300 rounded-2xl p-6 sm:p-8 shadow-sm shadow-black/60 relative overflow-hidden">
-          {/* Subtle ambient glow */}
-          <div className="absolute -top-24 -right-20 w-48 h-48 bg-white rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-24 -left-20 w-48 h-48 bg-white rounded-full blur-3xl pointer-events-none" />
-
+        {/* Register Card */}
+        <div className="bg-white border border-gray-200 rounded-2xl p-8 shadow-sm">
           {error && (
-            <div className="mb-5 p-3.5 rounded-xl border border-red-300 bg-red-50 text-red-700 text-sm flex items-start gap-2.5 animate-fadeIn">
-              <span className="text-base leading-none">⚠️</span>
-              <span className="flex-1 leading-snug">{error}</span>
+            <div className="bg-red-50 text-red-600 p-3 rounded-lg mb-6 text-sm border border-red-100">
+              {error}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <form onSubmit={handleSubmit} className="space-y-5">
             <div>
-              <label
-                htmlFor="fullName"
-                className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1"
-              >
-                Full Name
-              </label>
-              <input
-                id="fullName"
-                name="fullName"
-                type="text"
-                required
-                value={formData.fullName}
-                onChange={handleChange}
-                placeholder="Advocate Sarah Jenkins"
-                className="w-full px-4 py-2.5 bg-white border border-gray-300/80 rounded-xl text-gray-900 placeholder-gray-400 text-sm focus:outline-none focus:ring-0 focus:border-black focus:border-transparent transition-all"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="email"
-                className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1"
-              >
-                Email Address
-              </label>
-              <input
-                id="email"
-                name="email"
-                type="email"
-                autoComplete="email"
-                required
-                value={formData.email}
-                onChange={handleChange}
-                placeholder="sarah@lawfirm.com"
-                className="w-full px-4 py-2.5 bg-white border border-gray-300/80 rounded-xl text-gray-900 placeholder-gray-400 text-sm focus:outline-none focus:ring-0 focus:border-black focus:border-transparent transition-all"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
-                <label
-                  htmlFor="password"
-                  className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1"
-                >
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    id="password"
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
-                    required
-                    minLength={6}
-                    value={formData.password}
-                    onChange={handleChange}
-                    placeholder="Min 6 chars"
-                    className="w-full px-4 py-2.5 bg-white border border-gray-300/80 rounded-xl text-gray-900 placeholder-gray-400 text-sm focus:outline-none focus:ring-0 focus:border-black focus:border-transparent transition-all"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label
-                  htmlFor="confirmPassword"
-                  className="block text-xs font-semibold uppercase tracking-wider text-gray-700 mb-1"
-                >
-                  Confirm Password
-                </label>
+              <label className="block text-sm font-bold text-gray-700 mb-1">Full Name</label>
+              <div className="relative">
+                <User className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
                 <input
-                  id="confirmPassword"
-                  name="confirmPassword"
-                  type={showPassword ? 'text' : 'password'}
-                  autoComplete="new-password"
+                  type="text"
+                  value={fullName}
+                  onChange={(e) => setFullName(e.target.value)}
+                  placeholder="Advocate Name"
+                  className="w-full bg-gray-50 border border-gray-300 text-black rounded-lg pl-10 pr-4 py-3 focus:outline-none focus:border-black transition-colors"
                   required
-                  value={formData.confirmPassword}
-                  onChange={handleChange}
-                  placeholder="Repeat password"
-                  className="w-full px-4 py-2.5 bg-white border border-gray-300/80 rounded-xl text-gray-900 placeholder-gray-400 text-sm focus:outline-none focus:ring-0 focus:border-black focus:border-transparent transition-all"
                 />
               </div>
             </div>
 
-            <div className="flex items-center justify-between pt-1">
-              <label className="flex items-center gap-2 cursor-pointer text-xs text-gray-600">
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-1">Email Address</label>
+              <div className="relative">
+                <Mail className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
                 <input
-                  type="checkbox"
-                  checked={showPassword}
-                  onChange={() => setShowPassword(!showPassword)}
-                  className="rounded border-gray-300 bg-white bg-white focus:ring-0"
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@lawfirm.com"
+                  className="w-full bg-gray-50 border border-gray-300 text-black rounded-lg pl-10 pr-4 py-3 focus:outline-none focus:border-black transition-colors"
+                  required
                 />
-                <span>Show Passwords</span>
-              </label>
+              </div>
+            </div>
 
-              {/* Account role selector */}
-              <div className="flex items-center gap-2 text-xs text-gray-600">
-                <span>Role:</span>
-                <select
-                  name="role"
-                  value={formData.role}
-                  onChange={handleChange}
-                  className="bg-white border border-gray-300 text-gray-900 text-xs rounded-lg px-2 py-1 focus:ring-0 focus:border-black"
-                >
-                  <option value="user">User / Researcher</option>
-                </select>
+            <div>
+              <label className="block text-sm font-bold text-gray-700 mb-1">Password</label>
+              <div className="relative">
+                <Lock className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
+                <input
+                  type="password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Create a strong password"
+                  className="w-full bg-gray-50 border border-gray-300 text-black rounded-lg pl-10 pr-4 py-3 focus:outline-none focus:border-black transition-colors"
+                  required
+                />
               </div>
             </div>
 
             <button
               type="submit"
               disabled={loading}
-              className="w-full mt-2 py-3 px-4  bg-black hover:bg-gray-800 text-white font-semibold rounded-xl shadow-sm focus:outline-none focus:ring-0 focus:border-black disabled:opacity-60 disabled:cursor-not-allowed transition-all duration-200 flex items-center justify-center gap-2"
+              className="w-full bg-black text-white font-bold py-3 rounded-lg hover:bg-gray-800 transition-colors disabled:opacity-70 flex items-center justify-center gap-2"
             >
               {loading ? (
                 <>
-                  <svg
-                    className="animate-spin -ml-1 mr-2 h-4 w-4 text-white"
-                    fill="none"
-                    viewBox="0 0 24 24"
-                  >
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                    />
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    />
-                  </svg>
+                  <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin"></div>
                   <span>Creating Account...</span>
                 </>
               ) : (
@@ -249,22 +117,17 @@ function Register() {
             </button>
           </form>
 
-          {/* Divider */}
-          <div className="mt-6 pt-5 border-t border-gray-300 text-center">
+          <div className="mt-8 text-center">
             <p className="text-sm text-gray-600">
               Already have an account?{' '}
-              <Link
-                to="/login"
-                className="bg-white bg-white font-semibold transition-colors underline-offset-4 hover:underline"
-              >
-                Sign In
+              <Link to="/login" className="font-bold text-black hover:underline inline-flex items-center gap-1">
+                Sign In <ArrowRight className="w-4 h-4" />
               </Link>
             </p>
           </div>
         </div>
+        
       </div>
     </div>
   );
 }
-
-export default Register;

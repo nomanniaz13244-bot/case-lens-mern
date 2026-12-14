@@ -28,6 +28,7 @@
     "openai": "^7.47.0",
     "pdf-parse": "^2.4.5",
     "react-rnd": "^10.5.3",
+    "stripe": "^23.3.0",
     "tesseract.js": "^7.0.0"
   }
 }

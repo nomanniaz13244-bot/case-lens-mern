@@ -1,12 +1,35 @@
 const jwt = require('jsonwebtoken');
+const mongoose = require('mongoose');
 const User = require('../models/User');
 
+// ─── In-Memory User Store (fallback when MongoDB is unavailable) ────────────
+let inMemoryUsers = [];
+
+// Helper: find user by email
+const findUserByEmail = (email) => {
+  return inMemoryUsers.find((u) => u.email === email.toLowerCase().trim());
+};
+
+// Helper: hash password (fallback - plain compare for in-memory only)
+const hashPassword = async (password) => {
+  // For in-memory fallback, store plain password and compare plain
+  // In production with MongoDB, use bcrypt
+  return password;
+};
+
+const comparePasswords = async (entered, stored) => {
+  return entered === stored;
+};
+
+// ─── PROTECT Middleware ────────────────────────────────────────────────────
+// @desc    Authentication middleware
+// @route   Protect all routes that need login
+// @access  Private
 const protect = async (req, res, next) => {
   let token;
 
   if (
-    req.headers.authorization &&
-    req.headers.authorization.startsWith('Bearer')
+    req.headers.authorization && req.headers.authorization.startsWith('Bearer')
   ) {
     try {
       token = req.headers.authorization.split(' ')[1];
@@ -14,14 +37,29 @@ const protect = async (req, res, next) => {
       // Verify token
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-      // Fetch user from DB and attach to req (excluding password)
-      req.user = await User.findById(decoded.id).select('-password');
-
-      if (!req.user) {
-        return res.status(401).json({
-          success: false,
-          message: 'User no longer exists',
-        });
+      // Fetch user from DB (MongoDB or In-Memory)
+      if (mongoose.connection.readyState === 1) {
+        if (!mongoose.isValidObjectId(decoded.id)) {
+          return res.status(401).json({
+            success: false,
+            message: 'Not authorized, invalid session. Please log in again.',
+          });
+        }
+        req.user = await User.findById(decoded.id).select('-password');
+        if (!req.user) {
+          return res.status(401).json({
+            success: false,
+            message: 'User no longer exists',
+          });
+        }
+      } else {
+        // In-memory fallback
+        req.user = {
+          _id: decoded.id,
+          id: decoded.id,
+          role: 'user',
+          email: decoded.email || '',
+        };
       }
 
       return next();
@@ -40,6 +78,8 @@ const protect = async (req, res, next) => {
       message: 'Not authorized, no token provided',
     });
   }
+
+  next();
 };
 
 // Optional admin middleware

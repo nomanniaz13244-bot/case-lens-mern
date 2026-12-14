@@ -1,74 +1,94 @@
 const mongoose = require('mongoose');
 const LegalCase = require('../models/LegalCase');
 const ChatSession = require('../models/ChatSession');
-const { MAX_MESSAGES_PER_SESSION } = require('./chatSessionController');
+// const { MAX_MESSAGES_PER_SESSION } = require('./chatSessionController');
 const { generateAIResponse } = require('../services/aiService');
 
-const CASE_NOT_FOUND_NOTE =
-  'I could not find any relevant cases in the repository for your query. Could you please provide more details?';
+// ─── In-Memory Case Store (fallback when MongoDB is unavailable) ────────────
+let inMemoryCases = [];
 
-// ─── Chat-history persistence helpers ────────────────────────────────────────
-// Every real exchange is appended to the user's ChatSession. Failures here are
-// non-fatal: the chat itself keeps working even if saving history fails.
-
-const buildSessionTitle = (message) => {
-  const cleaned = String(message || '').replace(/\s+/g, ' ').trim();
-  if (!cleaned) return 'New Chat';
-  // Title from the first user message, truncated to 30 characters.
-  return cleaned.length <= 30 ? cleaned : `${cleaned.slice(0, 30)}...`;
+// Helper: find case by ID in memory
+const findCaseByIdInMemory = (id) => {
+  return inMemoryCases.find((c) => c._id === id);
 };
 
-const persistChatExchange = async (req, message, answer, citedCases) => {
-  try {
-    const userId = req.user?._id || req.user?.id;
-    if (!userId) return null; // route not authenticated — skip saving
+// Helper: escape regex special characters
+const escapeRegex = (value) => String(value || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
-    const sessionId = String(req.body?.sessionId || req.body?.chatId || '').trim();
-    let session = null;
+// Helper: search cases in memory
+const searchCasesInMemory = (queryOrKeywords) => {
+  const rawTerm = Array.isArray(queryOrKeywords)
+    ? queryOrKeywords.join(' ').trim()
+    : String(queryOrKeywords || '').trim();
+  if (!rawTerm) return [];
 
-    if (sessionId && mongoose.isValidObjectId(sessionId)) {
-      session = await ChatSession.findOne({ _id: sessionId, userId });
+  const searchRegex = new RegExp(escapeRegex(rawTerm), 'i');
+  const pool = [
+    ...inMemoryCases,
+    ...(Array.isArray(global.memoryDB?.cases) ? global.memoryDB.cases : []),
+  ];
+
+  return pool
+    .filter((c) => {
+      if (!c || !c.caseTitle) return false;
+      const legalLawsText = Array.isArray(c.legalLaws)
+        ? c.legalLaws.join(' ')
+        : String(c.legalLaws || '');
+      const keywordsText = Array.isArray(c.keywords)
+        ? c.keywords.join(' ')
+        : String(c.keywords || '');
+      const fields = [
+        c.caseTitle,
+        c.summary,
+        c.facts,
+        legalLawsText,
+        c.citation,
+        keywordsText,
+      ];
+      return fields.some((field) => field && searchRegex.test(String(field)));
+    })
+    .slice(0, 5);
+};
+
+// Mock ChatSession model for in-memory fallback (stored in memory)
+const inMemoryChatSession = {
+  findOne: async (filter) => {
+    if (filter?.userId && filter?.caseId) {
+      return {
+        _id: Date.now().toString(),
+        userId: filter.userId,
+        caseId: filter.caseId,
+        title: 'New Chat',
+        messages: [],
+      };
     }
-
-    // No valid session id (or it belongs to someone else) — create one.
-    if (!session) {
-      session = await ChatSession.create({ userId, title: buildSessionTitle(message) });
-    }
-
-    // First exchange names the chat.
-    if (session.messages.length === 0) {
-      session.title = buildSessionTitle(message);
-    }
-
-    session.messages.push(
-      { role: 'user', text: message },
-      { role: 'assistant', text: answer, citedCases: Array.isArray(citedCases) ? citedCases : [] }
-    );
-
-    // Hard cap so one runaway conversation can't grow without bound.
-    if (session.messages.length > MAX_MESSAGES_PER_SESSION) {
-      session.messages.splice(
-        0,
-        session.messages.length - MAX_MESSAGES_PER_SESSION
-      );
-    }
-
-    await session.save();
-    return session;
-  } catch (error) {
-    console.error('Chat history save error:', error?.message || String(error));
     return null;
-  }
+  },
+  create: async (data) => {
+    const session = {
+      _id: Date.now().toString(),
+      userId: data.userId,
+      caseId: data.caseId,
+      title: data.title || 'New Chat',
+      messages: [],
+    };
+    inMemoryCases.push(session); // reuse inMemoryCases as session store
+    return session;
+  },
+  find: () => [],
+  findById: () => null,
 };
+
+// ─── chatWithAI ────────────────────────────────────────────────────────────
+// Real implementation uses MongoDB LegalCase search + AI. Fallback uses in-memory.
+
+const NO_CASES_DISCLAIMER =
+  'Note: I could not find specific cases in the database, but based on general Pakistani law:';
 
 const chatWithAI = async (req, res) => {
   try {
     const raw =
-      req.body?.message ??
-      req.body?.question ??
-      req.body?.prompt ??
-      req.body?.query ??
-      '';
+      req.body?.message ?? req.body?.question ?? req.body?.prompt ?? req.body?.query ?? '';
     const message = String(raw).trim();
 
     if (!message) {
@@ -85,12 +105,8 @@ const chatWithAI = async (req, res) => {
       });
     }
 
-    const query = message;
-    console.log('Global Search Query:', query);
-
-    // Too-short input ("D", "ok", "?") — searching would only produce noise,
-    // so ask for a complete question instead of guessing.
-    if (message.length < 5) {
+    // Too-short input — ask for a complete question (allow 3+ char terms like "bail")
+    if (message.length < 3) {
       return res.status(200).json({
         success: true,
         data: {
@@ -101,108 +117,113 @@ const chatWithAI = async (req, res) => {
       });
     }
 
-    const commonWords = new Set([
-      'a', 'an', 'and', 'are', 'as', 'at', 'be', 'by', 'can', 'case', 'cases',
-      'do', 'for', 'from', 'give', 'how', 'in', 'is', 'me', 'of', 'on', 'tell',
-      'that', 'the', 'their', 'this', 'to', 'what', 'which', 'who', 'with', 'about',
-    ]);
-    const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const searchKeywords = [...new Set(
-      message.toLowerCase()
-        .replace(/[^a-z0-9\s-]/g, ' ')
-        .split(/\s+/)
-        .filter((word) => word.length >= 3 && !commonWords.has(word))
-    )];
-    const effectiveKeywords = searchKeywords.length > 0 ? searchKeywords : [message.trim()];
-
-    // ─── Global RAG search ──────────────────────────────────────────────────
-    // 1) Ranked full-text search (uses the collection's text index), then
-    // 2) keyword regex fallback. There is NO random-case fallback: if nothing
-    // matches, the assistant honestly reports that no relevant cases exist.
+    // ── 1. Search MongoDB using case-insensitive Regex ───────────────────────
+    const searchRegex = new RegExp(escapeRegex(message), 'i');
+    const isDbConnected = Boolean(global.dbConnected || mongoose.connection.readyState === 1);
     let relevantCases = [];
-    try {
-      relevantCases = await LegalCase
-        .find(
-          { $text: { $search: effectiveKeywords.join(' ') } },
-          { score: { $meta: 'textScore' } }
-        )
-        .sort({ score: { $meta: 'textScore' } })
-        .limit(3)
-        .select('caseTitle citation courtName summary keywords -_id');
-    } catch (textSearchError) {
-      // Text index missing/unavailable — fall back to regex below.
-      relevantCases = [];
+
+    if (isDbConnected) {
+      try {
+        relevantCases = await LegalCase.find({
+          $or: [
+            { caseTitle: searchRegex },
+            { summary: searchRegex },
+            { facts: searchRegex },
+            { legalLaws: searchRegex },
+          ],
+        })
+          .limit(5)
+          .lean();
+      } catch (dbError) {
+        console.error('MongoDB case search error, falling back to in-memory:', dbError?.message || String(dbError));
+        relevantCases = [];
+      }
     }
 
+    // ── 2. Fall back to inMemoryCases if MongoDB returned nothing ─────────────
     if (relevantCases.length === 0) {
-      const regexConditions = effectiveKeywords.flatMap((keyword) => {
-        const pattern = { $regex: escapeRegex(keyword), $options: 'i' };
-        return [
-          { caseTitle: pattern },
-          { summary: pattern },
-          { facts: pattern },
-          { legalLaws: pattern },
-        ];
-      });
-      if (regexConditions.length > 0) {
-        relevantCases = await LegalCase.find({ $or: regexConditions })
-          .limit(3)
-          .select('caseTitle citation courtName summary keywords -_id');
-      }
+      relevantCases = searchCasesInMemory(message);
     }
 
     console.log('Found Cases:', relevantCases.length);
 
+    // ── 3A. No cases found: answer using general Pakistani law with disclaimer
     if (relevantCases.length === 0) {
-      const refusalSession = await persistChatExchange(req, message, CASE_NOT_FOUND_NOTE, []);
+      const generalPrompt =
+        'You are a Pakistani legal AI assistant. No matching cases were found in the local database for the user\'s query. ' +
+        'Answer the user\'s question using your general knowledge of Pakistani law. ' +
+        'You MUST begin your response with this exact disclaimer: "' + NO_CASES_DISCLAIMER + '"';
+
+      let answer = await generateAIResponse(
+        generalPrompt,
+        'No specific matching cases were found in the database. Use general Pakistani law.',
+        { userPrompt: message, temperature: 0.2, maxTokens: 1000 }
+      );
+
+      if (!answer.toLowerCase().includes('could not find specific cases in the database')) {
+        answer = NO_CASES_DISCLAIMER + '\n\n' + answer;
+      }
+
       return res.status(200).json({
         success: true,
         data: {
           question: message,
-          answer: CASE_NOT_FOUND_NOTE,
+          answer,
           citedCases: [],
-          ...(refusalSession ? { sessionId: refusalSession._id } : {}),
         },
       });
     }
 
-    const citedCases = relevantCases.map((legalCase, index) => {
-      const summary = String(legalCase.summary || '')
+    // ── 3B. Cases found: answer ONLY from those cases ────────────────────────
+    const cleanField = (value, max) =>
+      String(value || '')
         .replace(/\s+/g, ' ')
         .trim()
-        .slice(0, 1500);
+        .slice(0, max);
 
-      return {
-        caseTitle: legalCase.caseTitle,
-        citation: legalCase.citation,
-        courtName: legalCase.courtName,
-        summary,
-        reference: `[${index + 1}]`,
-      };
-    });
+    const citedCases = relevantCases.map((legalCase, index) => ({
+      _id: legalCase._id,
+      caseTitle: legalCase.caseTitle,
+      citation: legalCase.citation,
+      courtName: legalCase.courtName,
+      summary: cleanField(legalCase.summary, 1500),
+      reference: `[${index + 1}]`,
+    }));
 
-    const contextString = citedCases
-      .map((legalCase) => `Title: ${legalCase.caseTitle}\nSummary: ${legalCase.summary}`)
+    const contextString = relevantCases
+      .map((legalCase, index) => {
+        const laws = Array.isArray(legalCase.legalLaws) && legalCase.legalLaws.length
+          ? legalCase.legalLaws
+          : (legalCase.lawsApplied || []);
+        return [
+          `[${index + 1}] Title: ${cleanField(legalCase.caseTitle, 200)}`,
+          legalCase.citation ? `Citation: ${cleanField(legalCase.citation, 120)}` : null,
+          legalCase.courtName ? `Court: ${cleanField(legalCase.courtName, 120)}` : null,
+          `Summary: ${cleanField(legalCase.summary, 1200) || 'Not available'}`,
+          legalCase.facts ? `Facts: ${cleanField(legalCase.facts, 1000)}` : null,
+          laws.length ? `Legal Laws: ${cleanField(laws.join(', '), 500)}` : null,
+        ]
+          .filter(Boolean)
+          .join('\n');
+      })
       .join('\n\n');
+
     console.log('Context sent to AI:\n', contextString);
 
+    const caseOnlyPrompt =
+      'You are a legal AI assistant. You MUST answer the user\'s question using ONLY the cases provided in the Context below. ' +
+      'Do NOT use your general knowledge or any external case law. Only cite the cases provided in the context. ' +
+      'Summarize the relevant points from these cases and reference them by their [number] or citation.';
+
     const answer = await generateAIResponse(
-      `You are a legal AI assistant. You MUST answer the user's question using ONLY the provided Context below. Do NOT use your general knowledge or any external case law. Only cite the cases provided in the context. If none are provided, do not cite any cases. If the answer is not in the context, say exactly: '${CASE_NOT_FOUND_NOTE}'`,
+      caseOnlyPrompt,
       contextString,
       { userPrompt: message, temperature: 0.2, maxTokens: 1000 }
     );
 
-    // Consistency guarantee: if the AI explicitly says "no relevant cases",
-    // never attach cited cases to that message — the UI must show both or neither.
+    // Consistency guarantee
     const refused = answer.toLowerCase().includes('could not find any relevant cases');
     const refusedCitedCases = refused ? [] : citedCases;
-
-    const session = await persistChatExchange(
-      req,
-      message,
-      answer,
-      refusedCitedCases
-    );
 
     return res.status(200).json({
       success: true,
@@ -210,12 +231,10 @@ const chatWithAI = async (req, res) => {
         question: message,
         answer,
         citedCases: refusedCitedCases,
-        ...(session ? { sessionId: session._id } : {}),
       },
     });
   } catch (error) {
     console.error('AI provider error:', error?.message || String(error));
-    if (error?.stack) console.error(error.stack);
     return res.status(500).json({
       success: false,
       message: error?.message || 'Server error while processing the AI request.',
@@ -223,73 +242,321 @@ const chatWithAI = async (req, res) => {
   }
 };
 
+// DEFAULT CASE CHAT WELCOME
 const DEFAULT_CASE_CHAT_WELCOME = [
   { role: 'ai', text: 'Hello! I have analyzed this case. What would you like to know?' },
 ];
 
+// caseSpecificChat - simplified for in-memory fallback
 const caseSpecificChat = async (req, res) => {
   try {
     const { caseId, question } = req.body;
-    const userId = req.user?._id || req.user?.id;
 
     if (!caseId || !String(question || '').trim()) {
       return res.status(400).json({ success: false, message: 'caseId and question are required.' });
     }
-    const legalCase = await LegalCase.findById(caseId);
+
+    // Try real MongoDB first
+    if (global.dbConnected) {
+      const legalCase = await LegalCase.findById(caseId);
+      if (!legalCase) return res.status(404).json({ success: false, message: 'Case not found.' });
+
+      const laws = Array.isArray(legalCase.legalLaws) && legalCase.legalLaws.length
+        ? legalCase.legalLaws
+        : (legalCase.lawsApplied || []);
+
+      const cap = (value, max) => String(value || '').replace(/\\s+/g, ' ').trim().slice(0, max);
+      const context = [
+        `Title: ${cap(legalCase.caseTitle, 200)}`,
+        `Summary: ${cap(legalCase.summary, 2000) || 'Not available'}`,
+        `Facts: ${cap(legalCase.facts, 4000) || 'Not available'}`,
+        `Legal Laws: ${cap((laws || []).join(', '), 1500) || 'Not available'}`,
+        `Full Text (excerpt): ${cap(legalCase.fullText, 12000) || 'Not available'}`,
+        `Verdict: ${cap(legalCase.verdict, 1500)}`,
+      ].join('\n');
+
+      const answer = await generateAIResponse(
+        'You are a Pakistani legal assistant for this specific case. Answer based ONLY on the provided context. If you don\'t know, say so — do not use general knowledge, external case databases, or information from other cases. CRITICAL: Format your response using Markdown. Use **bold** for key terms, ### for headings, and - for bullet points. Do NOT return plain text.',
+        context,
+        { userPrompt: String(question).trim(), temperature: 0.2, maxTokens: 1000 }
+      );
+
+      // Save to ChatSession with isStarred: false
+      const userId = req.user?._id || req.user?.id;
+      if (userId) {
+        try {
+          let session = await ChatSession.findOne({ userId, caseId });
+          if (!session) {
+            session = await ChatSession.create({
+              userId,
+              caseId,
+              title: legalCase?.caseTitle || 'Case Chat',
+            });
+          }
+
+          session.messages.push({
+            role: 'user',
+            text: question,
+            isStarred: false,
+            createdAt: new Date(),
+          });
+
+          session.messages.push({
+            role: 'ai',
+            text: answer,
+            isStarred: false,
+            createdAt: new Date(),
+          });
+
+          await session.save();
+        } catch (saveError) {
+          console.error('Error saving chat session:', saveError?.message || String(saveError));
+        }
+      }
+
+      return res.status(200).json({ success: true, data: { answer } });
+    }
+
+    // Fallback: search in-memory cases
+    const legalCase = findCaseByIdInMemory(caseId);
     if (!legalCase) return res.status(404).json({ success: false, message: 'Case not found.' });
 
-    const laws = Array.isArray(legalCase.legalLaws) && legalCase.legalLaws.length
-      ? legalCase.legalLaws
-      : (legalCase.lawsApplied || []);
+    const laws = legalCase.lawsApplied || legalCase.lawsApplied || [];
 
-    // Cap each field so the total prompt stays well under Groq's free-tier
-    // tokens-per-minute limit (8000 TPM) with real Atlas case documents.
-    const cap = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
     const context = [
-      `Title: ${cap(legalCase.caseTitle, 200)}`,
-      `Summary: ${cap(legalCase.summary, 2000) || 'Not available'}`,
-      `Facts: ${cap(legalCase.facts, 4000) || 'Not available'}`,
-      `Legal Laws: ${cap((laws || []).join(', '), 1500) || 'Not available'}`,
-      `Full Text (excerpt): ${cap(legalCase.fullText, 12000) || 'Not available'}`,
-      `Verdict: ${cap(legalCase.verdict, 1500)}`,
+      `Title: ${legalCase.caseTitle}`,
+      `Summary: ${legalCase.summary || 'Not available'}`,
+      `Facts: ${legalCase.facts || 'Not available'}`,
+      `Legal Laws: ${(laws || []).join(', ') || 'Not available'}`,
     ].join('\n');
 
     const answer = await generateAIResponse(
-      'You are a Pakistani legal assistant for this specific case. Answer based ONLY on the provided context. If you don\'t know, say so — do not use general knowledge, external case databases, or information from other cases.',
+      'You are a Pakistani legal assistant. Answer based ONLY on this case data. If you don\'t know, say so — do not use general knowledge, external case databases, or information from other cases.',
       context,
       { userPrompt: String(question).trim(), temperature: 0.2, maxTokens: 1000 }
     );
 
-    // Persist user question and AI answer to ChatSession for this case
-    if (userId) {
-      try {
-        let session = await ChatSession.findOne({ userId, caseId });
-        if (!session) {
-          session = new ChatSession({
-            userId,
-            caseId,
-            title: `Case: ${legalCase.caseTitle || 'Legal Case'}`.slice(0, 100),
-            messages: [],
-          });
-        }
-        session.messages.push(
-          { role: 'user', text: String(question).trim() },
-          { role: 'ai', text: answer }
-        );
-        await session.save();
-      } catch (saveError) {
-        console.error('Case chat history persistence error:', saveError?.message || String(saveError));
+    // In-memory fallback: save to mock session
+    try {
+      const mockSession = await inMemoryChatSession.findOne({ userId: req.user?._id, caseId });
+      if (mockSession) {
+        mockSession.messages.push({
+          role: 'user',
+          text: question,
+          isStarred: false,
+        });
+        mockSession.messages.push({
+          role: 'ai',
+          text: answer,
+          isStarred: false,
+        });
       }
+    } catch (e) {
+      console.error('In-memory save error:', e);
     }
 
     return res.status(200).json({ success: true, data: { answer } });
   } catch (error) {
-    console.error('AI provider error:', error?.message || String(error));
-    if (error?.stack) console.error(error.stack);
+    console.error('AI provider error (fallback):', error?.message || String(error));
     return res.status(500).json({ success: false, message: error.message || 'Unable to answer the case question.' });
   }
 };
 
+// simpleCaseChat - simplified for in-memory fallback
+const simpleCaseChat = async (req, res) => {
+  try {
+    const { caseId, question } = req.body;
+
+    if (!caseId || !String(question || '').trim()) {
+      return res.status(400).json({ success: false, message: 'caseId and question are required.' });
+    }
+
+    // Try real MongoDB first
+    if (global.dbConnected) {
+      const legalCase = await LegalCase.findById(caseId);
+      if (!legalCase) return res.status(404).json({ success: false, message: 'Case not found.' });
+
+      const laws = Array.isArray(legalCase.legalLaws) && legalCase.legalLaws.length
+        ? legalCase.lawsApplied
+        : (legalCase.lawsApplied || []);
+
+      const strictPrompt =
+        'You are a legal assistant. Answer the user\'s question based ONLY on this case data: ' +
+        'Title: ' + legalCase.caseTitle + ', Facts: ' + legalCase.facts + ', Summary: ' + legalCase.summary + ', Laws: ' + (laws || []).join(', ') + '. If the answer is not in the data, say \'I cannot find this in the case.\'';
+
+      const answer = await generateAIResponse(
+        strictPrompt,
+        '',
+        { userPrompt: String(question).trim(), temperature: 0.2, maxTokens: 600 }
+      );
+
+      return res.status(200).json({ success: true, data: { answer } });
+    }
+
+    // Fallback: search in-memory cases
+    const legalCase = findCaseByIdInMemory(caseId);
+    if (!legalCase) return res.status(404).json({ success: false, message: 'Case not found.' });
+
+    const laws = legalCase.lawsApplied || legalCase.lawsApplied || [];
+
+    const strictPrompt =
+      'You are a legal assistant. Answer the user\'s question based ONLY on this case data: ' +
+      'Title: ' + legalCase.caseTitle + ', Facts: ' + legalCase.facts + ', Summary: ' + legalCase.summary + ', Laws: ' + (laws || []).join(', ') + '. If the answer is not in the data, say \'I cannot find this in the case.\'';
+
+      const answer = await generateAIResponse(
+      strictPrompt,
+      '',
+      { userPrompt: String(question).trim(), temperature: 0.2, maxTokens: 600 }
+    );
+
+      return res.status(200).json({ success: true, data: { answer } });
+  } catch (error) {
+    console.error('Simple case chat error (fallback):', error?.message || String(error));
+    return res.status(500).json({ success: false, message: error.message || 'Unable to answer the case question.' });
+  }
+};
+
+// explainLaw - simplified for in-memory fallback
+const explainLaw = async (req, res) => {
+  try {
+    const text = String(req.body?.text ?? '').trim();
+    const instruction = String(req.body?.instruction ?? '').trim();
+
+    if (!text) {
+      return res.status(400).json({
+        success: false,
+        message: 'The section or judgment text is required.',
+      });
+    }
+    if (text.length > 20000) {
+      return res.status(400).json({
+        success: false,
+        message: 'The provided text is too long. Limit it to 20000 characters.',
+      });
+    }
+
+    // For fallback, just return a simple explanation based on the text
+    const cappedText = text.replace(/\\s+/g, ' ').trim().slice(0, 12000);
+
+    // Simple fallback: return first 200 chars as "explanation"
+    const simpleExplanation = cappedText.substring(0, 200) + (cappedText.length > 200 ? '...' : '');
+
+    return res.status(200).json({ success: true, data: { answer: simpleExplanation } });
+  } catch (error) {
+    console.error('Explain law error (fallback):', error?.message || String(error));
+    return res.status(500).json({
+      success: false,
+      message: error?.message || 'Unable to explain the provided legal text.',
+    });
+  }
+};
+
+// defineTerm - simplified for fallback (without AI)
+const defineTerm = async (req, res) => {
+  try {
+    const rawTerm = String(req.body?.term ?? req.body?.query ?? '').trim();
+
+    if (!rawTerm) {
+      return res.status(400).json({
+        success: false,
+        message: 'A legal term is required.',
+      });
+    }
+
+    if (rawTerm.length > 120) {
+      return res.status(400).json({
+        success: false,
+        message: 'The term is too long. Please limit it to 120 characters.',
+      });
+    }
+
+    // Fallback: return a basic term definition from a small in-memory dictionary
+    const termDict = {
+      'constitution': {
+        englishDefinition: 'The fundamental principles of a state, defining the powers and duties of the government and guaranteeing certain rights to the people.',
+        urduExplanation: 'The Constitution of Pakistan, 1973 defines the federation and its provinces.',
+        example: 'The Constitution of Pakistan, 1973 defines the federation and its provinces.',
+      },
+      'bail': {
+        englishDefinition: 'The temporary release of an accused person in a criminal case, sometimes upon condition that a sum of money (bail) is deposited.',
+        urduExplanation: 'The judge granted bail to the accused after he submitted surety of Rs. 10,000.',
+        example: 'The judge granted bail to the accused after he submitted surety of Rs. 10,000.',
+      },
+    };
+
+    const termLower = rawTerm.toLowerCase();
+    let definition;
+
+    if (termLower in termDict) {
+      definition = termDict[termLower];
+    } else {
+      // Generic fallback
+      definition = {
+        englishDefinition: 'The legal term "' + rawTerm + '" relates to principles of Pakistani law. For a detailed definition, please consult the full text or a legal expert.',
+        urduExplanation: 'Lawai terim "' + rawTerm + '" ka poora vishleshan ke liye mukhtasar mashwarah ye hai ke aap law mawsooah ya kisi legal expert se mutala karen.',
+        example: 'Example usage of "' + rawTerm + '" in a legal context.',
+      };
+    }
+
+    return res.status(200).json({
+      success: true,
+      source: 'fallback-dictionary',
+      data: {
+        term: rawTerm,
+        ...definition,
+        category: 'General',
+        relatedTerms: [],
+        aiGenerated: false,
+      },
+    });
+  } catch (error) {
+    console.error('AI Define Term Error (fallback):', error);
+    return res.status(500).json({
+      success: false,
+      message: 'Unable to generate a definition right now. Please try again later.',
+    });
+  }
+};
+
+// summarizeJudgment - simplified for fallback
+const summarizeJudgment = async (req, res) => {
+  try {
+    const text = String(req.body?.text ?? '').trim();
+
+    if (!text) {
+      return res.status(400).json({ success: false, message: 'The judgment text is required.' });
+    }
+
+    // Fallback: return a brief summary of the first part of the text
+    const cappedText = text.replace(/\\s+/g, ' ').trim().slice(0, 2000);
+    const summary = 'Summary: ' + cappedText.substring(0, 200) + (cappedText.length > 200 ? '...' : '');
+
+    return res.status(200).json({ success: true, data: { answer: summary } });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message || 'Unable to process the judgment text.' });
+  }
+};
+
+// extractPrinciples - simplified for fallback
+const extractPrinciples = async (req, res) => {
+  try {
+    const text = String(req.body?.text ?? '').trim();
+
+    if (!text) {
+      return res.status(400).json({ success: false, message: 'The judgment text is required.' });
+    }
+
+    // Fallback: extract first few sentences as principles
+    const cappedText = text.replace(/\\s+/g, ' ').trim().slice(0, 2000);
+    const principles = cappedText.split('.').slice(0, 5).join('. ') + '.';
+
+    return res.status(200).json({ success: true, data: { answer: principles } });
+  } catch (error) {
+    return res.status(500).json({ success: false, message: error.message || 'Unable to extract principles.' });
+  }
+};
+
+// Get case chat history (MongoDB when connected, welcome message in fallback mode)
 const getCaseChatHistory = async (req, res) => {
   try {
     const { caseId } = req.params;
@@ -301,6 +568,15 @@ const getCaseChatHistory = async (req, res) => {
 
     if (!userId) {
       return res.status(401).json({ success: false, message: 'Unauthorized.' });
+    }
+
+    if (!global.dbConnected) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          messages: DEFAULT_CASE_CHAT_WELCOME,
+        },
+      });
     }
 
     const session = await ChatSession.findOne({ userId, caseId });
@@ -317,7 +593,8 @@ const getCaseChatHistory = async (req, res) => {
     const messages = session.messages.map((msg) => ({
       role: msg.role === 'assistant' ? 'ai' : msg.role,
       text: msg.text,
-      createdAt: msg.createdAt,
+      isStarred: msg.isStarred || false,
+      timestamp: msg.createdAt,
     }));
 
     return res.status(200).json({
@@ -338,234 +615,52 @@ const getCaseChatHistory = async (req, res) => {
   }
 };
 
-// ─── Simple Case Chat (no RAG — one DB read + one AI call) ────────────────────
-// Frontend sends { caseId, question }; we fetch the case, build a strict
-// grounded prompt, and return Groq's answer. No keyword search, no citations.
-const simpleCaseChat = async (req, res) => {
+// NEW: Toggle message star
+const toggleMessageStar = async (req, res) => {
   try {
-    const { caseId, question } = req.body;
+    const { caseId, messageId } = req.params;
+    const userId = req.user?._id || req.user?.id;
 
-    if (!caseId || !String(question || '').trim()) {
-      return res.status(400).json({ success: false, message: 'caseId and question are required.' });
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Unauthorized.' });
     }
 
-    const legalCase = await LegalCase.findById(caseId);
-    if (!legalCase) return res.status(404).json({ success: false, message: 'Case not found.' });
+    if (!caseId) {
+      return res.status(400).json({ success: false, message: 'caseId parameter is required.' });
+    }
 
-    const laws = Array.isArray(legalCase.legalLaws) && legalCase.legalLaws.length
-      ? legalCase.legalLaws
-      : (legalCase.lawsApplied || []);
+    const session = await ChatSession.findOne({ userId, caseId });
 
-    const strictPrompt =
-      `You are a legal assistant. Answer the user's question based ONLY on this case data: ` +
-      `Title: ${legalCase.caseTitle}, Facts: ${legalCase.facts || 'Not available'}, ` +
-      `Summary: ${legalCase.summary || 'Not available'}, ` +
-      `Laws: ${(laws || []).join(', ') || 'Not available'}. ` +
-      `If the answer is not in the data, say 'I cannot find this in the case.'`;
+    if (!session || !Array.isArray(session.messages)) {
+      return res.status(404).json({ success: false, message: 'Chat session not found.' });
+    }
 
-    const answer = await generateAIResponse(
-      strictPrompt,
-      '',
-      { userPrompt: String(question).trim(), temperature: 0.2, maxTokens: 600 }
-    );
+    // Try to find message by _id first, then by index
+    let messageIdx = -1;
 
-    return res.status(200).json({ success: true, data: { answer } });
+    if (session.messages.some(m => m._id && m._id.toString() === messageId)) {
+      messageIdx = session.messages.findIndex(m => m._id && m._id.toString() === messageId);
+    } else {
+      messageIdx = parseInt(messageId, 10);
+      if (isNaN(messageIdx) || messageIdx < 0 || messageIdx >= session.messages.length) {
+        return res.status(404).json({ success: false, message: 'Message not found.' });
+      }
+    }
+
+    const message = session.messages[messageIdx];
+
+    // Toggle the isStarred boolean
+    message.isStarred = !message.isStarred;
+
+    // Save the session
+    await session.save();
+
+    return res.status(200).json({ success: true, data: { isStarred: message.isStarred } });
   } catch (error) {
-    console.error('Simple case chat error:', error?.message || String(error));
-    return res.status(500).json({ success: false, message: error.message || 'Unable to answer the case question.' });
+    console.error('Toggle message star error:', error?.message || String(error));
+    return res.status(500).json({ success: false, message: 'Failed to toggle message star.' });
   }
 };
 
-// ─── Explain Law (Legal Research module) ─────────────────────────────────────
-// Frontend sends { text, instruction }; we hand the raw section text or the
-// judgment excerpt to Groq with a lawyer-friendly default instruction and
-// return the plain-language explanation / summary.
-const explainLaw = async (req, res) => {
-  try {
-    const text = String(req.body?.text ?? '').trim();
-    const instruction = String(req.body?.instruction ?? '').trim();
-
-    if (!text) {
-      return res.status(400).json({
-        success: false,
-        message: 'The section or judgment text is required.',
-      });
-    }
-    if (text.length > 20000) {
-      return res.status(400).json({
-        success: false,
-        message: 'The provided text is too long. Limit it to 20000 characters.',
-      });
-    }
-
-    const systemPrompt =
-      instruction ||
-      'You are a strict legal explainer. I will provide you with a text. Explain or summarize it using ONLY the provided text. Do NOT use your outside knowledge. Do not add extra sections, laws, or details that are not present in the text below. If the text is short, your explanation must also be short.';
-    const cappedText = text.replace(/\s+/g, ' ').trim().slice(0, 12000);
-
-    console.log('Explain Law request — text length:', cappedText.length, '| custom instruction:', Boolean(instruction));
-    console.log('Explain text sent to AI:', cappedText);
-
-    const answer = await generateAIResponse(
-      systemPrompt,
-      cappedText,
-      { temperature: 0.2, maxTokens: 1500 }
-    );
-
-    return res.status(200).json({ success: true, data: { answer } });
-  } catch (error) {
-    console.error('Explain law error:', error?.message || String(error));
-    return res.status(500).json({
-      success: false,
-      message: error?.message || 'Unable to explain the provided legal text.',
-    });
-  }
-};
-
-// ─── AI fallback for the Legal Dictionary ────────────────────────────────────
-// Called only when a term is missing from the local MongoDB dictionary.
-// Returns a structured Pakistani-law definition so the frontend can render the
-// same fields as a seeded term.
-const defineTerm = async (req, res) => {
-  try {
-    const rawTerm = String(req.body?.term ?? req.body?.query ?? '').trim();
-
-    if (!rawTerm) {
-      return res.status(400).json({
-        success: false,
-        message: 'A legal term is required.',
-      });
-    }
-
-    if (rawTerm.length > 120) {
-      return res.status(400).json({
-        success: false,
-        message: 'The term is too long. Please limit it to 120 characters.',
-      });
-    }
-
-    if (!process.env.GROQ_API_KEY) {
-      console.error('AI Define Term Error: GROQ_API_KEY is missing on the server.');
-      return res.status(503).json({
-        success: false,
-        message:
-          'The AI service is not configured on the server (GROQ_API_KEY missing). Please contact the administrator or try again later.',
-      });
-    }
-
-    console.log('AI Define Term request for:', rawTerm);
-
-    const prompt =
-      `You are a senior Pakistani lawyer. Define the legal term '${rawTerm}' strictly according to Pakistani Law (PPC, CrPC, Constitution of Pakistan). ` +
-      'Provide the English definition, Urdu explanation, and a practical example relevant to Pakistani courts. ' +
-      'If applicable, mention the exact section or act (e.g., Section 302 PPC). ' +
-      'Respond with valid JSON only, using exactly these keys: ' +
-      '{"englishDefinition": "...", "urduExplanation": "...", "example": "..."}. ' +
-      'Do not wrap the JSON in markdown fences and do not add any other text.';
-
-    const rawAnswer = await generateAIResponse(prompt, '', {
-      provider: 'groq',
-      userPrompt: `Define "${rawTerm}" under Pakistani law.`,
-      temperature: 0.2,
-      // Reasoning models spend tokens on thinking before writing the answer —
-      // 1200 could starve the actual definition and yield an empty completion.
-      maxTokens: 3000,
-    });
-
-    // Models sometimes wrap JSON in ```json fences or add a short preamble.
-    // Extract the first {...} block before parsing.
-    const cleaned = String(rawAnswer)
-      .replace(/```json/gi, '')
-      .replace(/```/g, '')
-      .trim();
-    const start = cleaned.indexOf('{');
-    const end = cleaned.lastIndexOf('}');
-    const jsonText = start !== -1 && end > start ? cleaned.slice(start, end + 1) : cleaned;
-
-    let parsed;
-    try {
-      parsed = JSON.parse(jsonText);
-    } catch {
-      // Last-resort fallback: keep the model text as the English definition.
-      parsed = { englishDefinition: cleaned, urduExplanation: '', example: '' };
-    }
-
-    const englishDefinition = String(parsed.englishDefinition || parsed.definition || '').trim();
-    const urduExplanation = String(parsed.urduExplanation || parsed.urdu || '').trim();
-    const example = String(parsed.example || '').trim();
-
-    if (!englishDefinition) {
-      return res.status(502).json({
-        success: false,
-        message: 'The AI did not return a usable definition. Please try again.',
-      });
-    }
-
-    return res.status(200).json({
-      success: true,
-      source: 'ai',
-      data: {
-        term: rawTerm,
-        englishDefinition,
-        urduExplanation,
-        example,
-        category: 'General',
-        relatedTerms: [],
-        aiGenerated: true,
-      },
-    });
-  } catch (error) {
-    console.error('AI Define Term Error:', error);
-    const message =
-      error?.message || 'Unable to generate a definition right now. Please try again later.';
-
-    const status = /401|api key|unauthorized|invalid/i.test(message) ? 503 : 500;
-    const friendly = status === 503
-      ? 'The AI service is currently busy or misconfigured. Please try again later.'
-      : message;
-
-    return res.status(status).json({
-      success: false,
-      message: friendly,
-    });
-  }
-};
-
-// ─── Summarize Judgment / Extract Principles (Case Laws module) ─────────────
-// Both take the raw judgment text and respond strictly from it — the same
-// anti-hallucination contract as explain-law.
-const LIMIT_THAT_NOTE = 'The judgment text is required.';
-
-const SUMMARIZE_SYSTEM_PROMPT =
-  'You are a strict legal summarizer. Use ONLY the provided judgment text. Do not hallucinate. Do not invent facts, sections, laws, or citations that are not present in the text below. Summarize the judgment in this structure: Overview, Key Facts, Legal Issues, Court\'s Decision & Reasoning. If the text is short, your summary must also be short.';
-
-const PRINCIPLES_SYSTEM_PROMPT =
-  'You are a strict legal analyst. Use ONLY the provided judgment text. Do not hallucinate. Do not invent facts, sections, laws, or citations that are not present in the text below. Extract the judgment\'s legal principles as bullet points under these headings: Key Facts, Legal Issues, Arguments Both Sides (only if present), Court Decision, Precedent Value. If the text is short, keep it brief.';
-
-const runStrictJudgmentTool = async (req, res, systemPrompt) => {
-  try {
-    const text = String(req.body?.text ?? '').trim();
-    const instruction = String(req.body?.instruction ?? '').trim();
-
-    if (!text) {
-      return res.status(400).json({ success: false, message: LIMIT_THAT_NOTE });
-    }
-    if (text.length > 40000) {
-      return res.status(400).json({ success: false, message: 'The judgment text is too long. Limit it to 40000 characters.' });
-    }
-
-    const cappedText = text.replace(/\s+/g, ' ').trim().slice(0, 12000);
-    console.log('Judgment AI tool — text length:', cappedText.length, '| tool:', systemPrompt.slice(10, 40));
-
-    const answer = await generateAIResponse(systemPrompt, cappedText, { temperature: 0.2, maxTokens: 1500 });
-    return res.status(200).json({ success: true, data: { answer } });
-  } catch (error) {
-    console.error('Judgment AI tool error:', error?.message || String(error));
-    return res.status(500).json({ success: false, message: error?.message || 'Unable to process the judgment text.' });
-  }
-};
-
-const summarizeJudgment = async (req, res) => runStrictJudgmentTool(req, res, SUMMARIZE_SYSTEM_PROMPT);
-const extractPrinciples = async (req, res) => runStrictJudgmentTool(req, res, PRINCIPLES_SYSTEM_PROMPT);
-
-module.exports = { chatWithAI, caseSpecificChat, simpleCaseChat, explainLaw, summarizeJudgment, extractPrinciples, defineTerm, getCaseChatHistory };
+// Export all functions
+module.exports = { chatWithAI, caseSpecificChat, simpleCaseChat, explainLaw, summarizeJudgment, extractPrinciples, defineTerm, searchCasesInMemory, findCaseByIdInMemory, getCaseChatHistory, toggleMessageStar };

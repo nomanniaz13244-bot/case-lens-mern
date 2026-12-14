@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const LegalCase = require('../models/LegalCase');
 const csv = require('csv-parser');
 const { createWorker } = require('tesseract.js');
@@ -171,6 +172,7 @@ const extractDocumentText = async (file) => {
     const parser = new PDFParse({ data: file.buffer });
     try {
       const result = await parser.getText();
+      console.log("Extracted Text (first 100 chars):", result.text.substring(0, 100));
       return result.text || '';
     } finally {
       await parser.destroy();
@@ -195,13 +197,15 @@ const parseAnalysisJson = (content) => {
     summary: 'Could not analyze the case automatically.',
     facts: 'No facts extracted.',
     legalLaws: [],
-    citation: 'N/A',
+    legalIssues: [],
+    lawsApplied: [],
+    citation: '',
     pastCasesKeywords: [],
   };
 
   const rawResponse = String(content || '');
   const cleaned = rawResponse
-    .replace(/```json/gi, '')
+    .replace(/```json\s*/gi, '')
     .replace(/```/g, '')
     .trim();
   const start = cleaned.indexOf('{');
@@ -213,7 +217,11 @@ const parseAnalysisJson = (content) => {
   }
 
   try {
-    return JSON.parse(cleaned.slice(start, end + 1));
+    const parsed = JSON.parse(cleaned.slice(start, end + 1));
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return fallback;
+    }
+    return parsed;
   } catch (error) {
     console.error('Failed to parse AI response JSON. Raw response:', rawResponse);
     console.error('AI JSON parse error:', error.message);
@@ -253,13 +261,18 @@ const createWorkspaceCase = async (req, res) => {
   "opposingArguments": "What the opposing counsel would argue",
   "strengthsWeaknesses": "Strengths and weaknesses of the current case"
 }`;
-    const aiRawResponse = await generateAIResponse(
-      prompt,
-      sourceText.slice(0, 12000),
-      { temperature: 0.1, maxTokens: 2800, json: true }
-    );
-    console.log('RAW AI:', aiRawResponse);
-    const parsedData = parseAnalysisJson(aiRawResponse);
+    let aiResponse = '';
+    try {
+      aiResponse = await generateAIResponse(
+        prompt,
+        sourceText.slice(0, 12000),
+        { temperature: 0.1, maxTokens: 2800, json: true }
+      );
+    } catch (aiError) {
+      console.error('AI analysis failed, using fallback defaults:', aiError?.message || aiError);
+    }
+    console.log('Raw AI Response:', aiResponse);
+    const parsedData = parseAnalysisJson(aiResponse);
     console.log('PARSED DATA:', parsedData);
 
     const defaultIfMissing = (value, sourceFallback) =>
@@ -272,8 +285,8 @@ const createWorkspaceCase = async (req, res) => {
       return defaultIfMissing(String(value), sourceFallback);
     };
 
-    const summary = readString('summary', sourceText.slice(0, 500));
-    const facts = readString('facts');
+    const summary = readString('summary', sourceText.slice(0, 500) || 'Summary not available.');
+    const facts = readString('facts', sourceText.slice(0, 1000) || 'No facts extracted.');
     const caseLaws = readString('caseLaws');
     const precedentComparison = readString('precedentComparison');
     const supportingContradicting = readString('supportingContradicting');
@@ -318,12 +331,18 @@ const createWorkspaceCase = async (req, res) => {
       const pattern = { $regex: escapeRegex(keyword), $options: 'i' };
       return [{ caseTitle: pattern }, { summary: pattern }, { keywords: pattern }, { legalLaws: pattern }];
     });
-    const similarCases = keywordConditions.length
-      ? await LegalCase.find({ $or: keywordConditions })
+    const dbReady = mongoose.connection.readyState === 1;
+    let similarCases = [];
+    if (dbReady && keywordConditions.length) {
+      try {
+        similarCases = await LegalCase.find({ $or: keywordConditions })
           .select('caseTitle citation courtName summary verdict')
           .limit(3)
-          .lean()
-      : [];
+          .lean();
+      } catch (lookupError) {
+        console.warn('Similar cases lookup skipped:', lookupError?.message || lookupError);
+      }
+    }
     const pastCases = similarCases.map((item) => ({
       id: item._id,
       caseTitle: item.caseTitle,
@@ -333,15 +352,18 @@ const createWorkspaceCase = async (req, res) => {
       verdict: item.verdict,
     }));
 
-    const newCase = await LegalCase.create({
-      caseTitle,
+    const rawUserId = req.user?.id || req.user?._id;
+    const ownerObjectId = mongoose.isValidObjectId(rawUserId) ? rawUserId : undefined;
+
+    const casePayload = {
+      caseTitle: caseTitle || 'Untitled Case',
       citation,
-      courtName: String(req.body?.courtName || 'Pakistan').trim(),
-      caseType: String(req.body?.caseType || 'AI Workspace').trim(),
-      summary,
+      courtName: String(req.body?.courtName || '').trim() || 'Pakistan',
+      caseType: String(req.body?.caseType || '').trim() || 'AI Workspace',
+      summary: summary || sourceText.slice(0, 500) || 'Summary not available.',
       fullText: sourceText,
       keywords: searchTerms.slice(0, 12),
-      facts,
+      facts: facts || sourceText.slice(0, 1000) || 'No facts extracted.',
       keyFacts,
       timeline,
       citations,
@@ -354,8 +376,26 @@ const createWorkspaceCase = async (req, res) => {
       legalLaws,
       lawsApplied,
       pastCases,
-      createdBy: req.user.id || req.user._id,
-    });
+      createdBy: ownerObjectId,
+      userId: ownerObjectId,
+    };
+
+    let newCase;
+    if (dbReady) {
+      newCase = await LegalCase.create(casePayload);
+    } else {
+      newCase = {
+        ...casePayload,
+        _id: new mongoose.Types.ObjectId().toString(),
+        createdBy: rawUserId ? String(rawUserId) : undefined,
+        userId: rawUserId ? String(rawUserId) : undefined,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      };
+      if (global.memoryDB && Array.isArray(global.memoryDB.cases)) {
+        global.memoryDB.cases.unshift(newCase);
+      }
+    }
 
     return res.status(201).json({
       success: true,
@@ -376,7 +416,13 @@ const createCaseWithAIAnalysis = createWorkspaceCase;
 // @access  Protected
 const getCaseById = async (req, res) => {
   try {
-    const legalCase = await LegalCase.findById(req.params.caseId).lean();
+    console.log("Fetching case:", req.params.caseId);
+    let legalCase = null;
+    if (mongoose.connection.readyState === 1) {
+      legalCase = await LegalCase.findById(req.params.caseId).lean();
+    } else if (global.memoryDB && Array.isArray(global.memoryDB.cases)) {
+      legalCase = global.memoryDB.cases.find((c) => String(c._id) === String(req.params.caseId)) || null;
+    }
     if (!legalCase) {
       return res.status(404).json({ success: false, message: 'Case not found.' });
     }
@@ -402,12 +448,33 @@ const getCaseById = async (req, res) => {
 // @access  Protected
 const getUserCases = async (req, res) => {
   try {
-    const userId = req.user.id || req.user._id;
+    const userId = req.user?.id || req.user?._id;
     if (!userId) {
       return res.status(401).json({ success: false, message: 'Authentication required.' });
     }
 
-    const cases = await LegalCase.find({ createdBy: userId })
+    if (mongoose.connection.readyState !== 1) {
+      const memCases = (global.memoryDB?.cases || []).filter(
+        (c) => String(c.userId || c.createdBy || '') === String(userId)
+      );
+      return res.status(200).json({
+        success: true,
+        count: memCases.length,
+        data: memCases,
+      });
+    }
+
+    if (!mongoose.isValidObjectId(userId)) {
+      return res.status(200).json({
+        success: true,
+        count: 0,
+        data: [],
+      });
+    }
+
+    const cases = await LegalCase.find({
+      $or: [{ userId }, { createdBy: userId }],
+    })
       .sort({ createdAt: -1 })
       .lean();
 
@@ -425,6 +492,8 @@ const getUserCases = async (req, res) => {
   }
 };
 
+const getMyCases = getUserCases;
+
 // @desc    Delete a case owned by the logged-in user
 // @route   DELETE /api/cases/:id
 // @access  Protected
@@ -436,14 +505,31 @@ const deleteUserCase = async (req, res) => {
       return res.status(400).json({ success: false, message: 'Case id is required.' });
     }
 
-    const legalCase = await LegalCase.findById(caseId).select('createdBy').lean();
+    const requesterId = String(req.user?.id || req.user?._id || '');
+
+    if (mongoose.connection.readyState !== 1) {
+      const list = global.memoryDB?.cases || [];
+      const index = list.findIndex((c) => String(c._id) === String(caseId));
+      if (index === -1) {
+        return res.status(404).json({ success: false, message: 'Case not found.' });
+      }
+      const ownerId = String(list[index].userId || list[index].createdBy || '');
+      if (!requesterId || !ownerId || requesterId !== ownerId) {
+        return res.status(403).json({ success: false, message: 'You can only delete your own cases.' });
+      }
+      list.splice(index, 1);
+      return res.status(200).json({ success: true, message: 'Case deleted successfully' });
+    }
+
+    const legalCase = await LegalCase.findById(caseId).select('createdBy userId').lean();
     if (!legalCase) {
       return res.status(404).json({ success: false, message: 'Case not found.' });
     }
 
     // Ownership guard: a user may only delete their own case.
-    const requesterId = String(req.user.id || req.user._id || '');
-    const ownerId = String(legalCase.createdBy?._id || legalCase.createdBy || '');
+    const ownerId = String(
+      legalCase.createdBy?._id || legalCase.createdBy || legalCase.userId?._id || legalCase.userId || ''
+    );
     if (!requesterId || !ownerId || requesterId !== ownerId) {
       return res.status(403).json({ success: false, message: 'You can only delete your own cases.' });
     }
@@ -543,13 +629,127 @@ const getCases = async (req, res) => {
   }
 };
 
+// ─── Document Upload ────────────────────────────────────────────────────────
+// POST /api/workspace/upload
+// Accepts: PDF, JPG, PNG, TXT files
+// Extracts text from PDFs using pdf-parse, returns extracted text.
+// For images and text files, stores the file for later use.
+const uploadDocument = async (req, res) => {
+  try {
+    if (!req.file) {
+      return res.status(400).json({
+        success: false,
+        message: 'No file uploaded.',
+      });
+    }
+
+    let extractedText = '';
+    const mimeType = req.file.mimetype || '';
+
+    // Extract text from PDF if applicable
+    if (mimeType === 'application/pdf' || req.file.originalname.toLowerCase().endsWith('.pdf')) {
+      const pdfBuffer = req.file.buffer;
+      try {
+        const pdfData = await PDFParse(pdfBuffer);
+        extractedText = pdfData.text || '';
+        // Trim and limit length to avoid overwhelming the AI
+        extractedText = extractedText.substring(0, 12000);
+        console.log("Extracted Text Length:", pdfData.text.length);
+        if (extractedText.length === 0) {
+          console.log("Warning: No extractable text found in PDF (scanned document?)");
+        }
+      } catch (pdfError) {
+        console.error('PDF text extraction error:', pdfError?.message || pdfError);
+        extractedText = '';
+      }
+    } else if (mimeType === 'text/plain') {
+      // For plain text files, the buffer is the text
+      extractedText = req.file.buffer.toString('utf-8').substring(0, 12000);
+    } else {
+      // For images (JPG, PNG, etc.), we cannot extract text directly;
+      // the user will need to provide the text manually or use OCR later.
+      extractedText = '';
+    }
+
+    // Send extracted text directly in response (not nested in data object)
+    if (extractedText.length > 0) {
+      return res.status(200).json({
+        success: true,
+        text: extractedText,
+        message: 'File uploaded and text extracted successfully.',
+      });
+    } else {
+      return res.status(400).json({
+        success: false,
+        message: "This PDF appears to be a scanned image. Please copy-paste the text manually.",
+      });
+    }
+  } catch (error) {
+    console.error('Upload document error:', error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Server error while uploading the document.',
+    });
+  }
+};
+
+// @desc    Get admin statistics
+// @route   GET /api/admin/stats
+// @access  Admin (protected + role check)
+const getAdminStats = async (req, res) => {
+  try {
+    const totalUsers = await User.countDocuments();
+    const totalCases = await LegalCase.countDocuments();
+    const totalDrafts = await Draft.countDocuments();
+
+    return res.status(200).json({
+      success: true,
+      data: {
+        totalUsers,
+        totalCases,
+        totalDrafts,
+      },
+    });
+  } catch (error) {
+    console.error('Admin stats error:', error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Server error while fetching admin stats.',
+    });
+  }
+};
+
+// @desc    Get all users
+// @route   GET /api/admin/users
+// @access  Admin (protected + role check)
+const getAllUsers = async (req, res) => {
+  try {
+    const users = await User.find({}).select('id name email role');
+    return res.status(200).json({
+      success: true,
+      count: users.length,
+      data: users,
+    });
+  } catch (error) {
+    console.error('Get all users error:', error);
+    return res.status(500).json({
+      success: false,
+      message: error.message || 'Server error while fetching users.',
+    });
+  }
+};
+
 module.exports = {
+  uploadDocument,
+  getAdminStats,
+  getAllUsers,
   createCase,
   getCases,
   bulkImportCases,
   createCaseWithAIAnalysis,
   createWorkspaceCase,
   getUserCases,
+  getMyCases,
   getCaseById,
   deleteUserCase,
 };

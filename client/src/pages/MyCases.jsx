@@ -1,152 +1,198 @@
 import React, { useEffect, useState } from 'react';
 import axios from 'axios';
-import { Link, useNavigate } from 'react-router-dom';
-import { Loader2, Trash2 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { useNavigate } from 'react-router-dom';
+import { Trash2, FolderOpen, Search, Filter } from 'lucide-react';
+
+const getAuthToken = () =>
+  localStorage.getItem('case_lens_token') || localStorage.getItem('token');
 
 export default function MyCases() {
-  const { token } = useAuth();
-  const navigate = useNavigate();
   const [cases, setCases] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(null);
   const [deletingId, setDeletingId] = useState(null);
+  
+  // Search and Filter State
+  const [searchTerm, setSearchTerm] = useState('');
+  const [statusFilter, setStatusFilter] = useState('All');
+  
+  const navigate = useNavigate();
 
-
-  useEffect(() => {
-    const fetchCases = async () => {
-      try {
-        const authToken =
-          token ||
-          localStorage.getItem('case_lens_token') ||
-          localStorage.getItem('token');
-        const response = await axios.get('/api/workspace/my-cases', {
-          headers: { Authorization: `Bearer ${authToken}` },
-        });
-        setCases(response.data?.data || []);
-      } catch (requestError) {
-        setError(requestError.response?.data?.message || 'Unable to load your cases.');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    if (token || localStorage.getItem('case_lens_token') || localStorage.getItem('token')) fetchCases();
-    else setLoading(false);
-  }, [token]);
-
-  const formatDate = (value) => {
-    if (!value) return 'Not available';
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? 'Not available' : date.toLocaleDateString();
+  const fetchCases = async () => {
+    try {
+      setLoading(true);
+      const token = getAuthToken();
+      const response = await axios.get('/api/workspace/my-cases', {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      const fetchedCases = response.data?.data || response.data || [];
+      setCases(Array.isArray(fetchedCases) ? fetchedCases : []);
+      setError(null);
+    } catch (err) {
+      console.error('Failed to fetch cases:', err);
+      setError('Unable to load cases. Please check your connection.');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const handleDelete = async (legalCase) => {
-    if (deletingId) return;
-    const confirmed = window.confirm(
-      `Are you sure you want to delete this case? This action cannot be undone.`
-    );
-    if (!confirmed) return;
+  useEffect(() => {
+    fetchCases();
+  }, []);
 
-    setDeletingId(legalCase._id);
+  const handleDelete = async (caseId) => {
+    if (!window.confirm('Are you sure you want to delete this case? This action cannot be undone.')) return;
     try {
-      const authToken =
-        token ||
-        localStorage.getItem('case_lens_token') ||
-        localStorage.getItem('token');
-      if (!authToken) {
-        setError('You are not logged in — no auth token found. Please log in again.');
-        setDeletingId(null);
-        return;
-      }
-      await axios.delete(`http://localhost:5000/api/cases/${legalCase._id}`, {
-        headers: { Authorization: `Bearer ${authToken}` },
+      setDeletingId(caseId);
+      const token = getAuthToken();
+      await axios.delete(`/api/workspace/case/${caseId}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
       });
-      console.log('Case deleted:', legalCase._id);
-      // Remove from state immediately so the card disappears without a reload.
-      setCases((prev) => prev.filter((item) => item._id !== legalCase._id));
-    } catch (deleteError) {
-      console.error('Delete Error:', deleteError.response?.data || deleteError.message);
-      setError(
-        deleteError.response?.data?.message ||
-          'Unable to delete this case. Please try again.'
-      );
+      setCases((prev) => prev.filter((c) => c._id !== caseId));
+    } catch (err) {
+      console.error('Delete failed:', err);
+      alert('Unable to delete this case. Please try again.');
     } finally {
       setDeletingId(null);
     }
   };
 
+  // Filter Logic
+  const filteredCases = cases.filter((c) => {
+    const matchesSearch = 
+      (c.caseTitle?.toLowerCase() || '').includes(searchTerm.toLowerCase()) ||
+      (c.summary?.toLowerCase() || '').includes(searchTerm.toLowerCase());
+    
+    const matchesStatus = statusFilter === 'All' || c.status === statusFilter;
+    
+    return matchesSearch && matchesStatus;
+  });
+
+  const getStatusBadge = (status) => {
+    const s = status || 'Open';
+    if (s === 'Open') return 'bg-green-100 text-green-800 border-green-200';
+    if (s === 'In Progress') return 'bg-yellow-100 text-yellow-800 border-yellow-200';
+    return 'bg-gray-100 text-gray-800 border-gray-200';
+  };
+
   return (
-    <main className="flex-1 overflow-y-auto bg-[#F5F5F5] px-4 py-8 text-gray-900 sm:px-8">
-      <div className="mx-auto max-w-6xl">
-        <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="min-h-screen bg-gray-50 p-8">
+      <div className="max-w-6xl mx-auto">
+        
+        {/* Header */}
+        <div className="flex justify-between items-center mb-8">
           <div>
-            <p className="text-xs font-bold uppercase tracking-[0.18em] text-gray-600">User Workspace</p>
-            <h1 className="mt-1 text-3xl font-bold text-gray-900">My Cases</h1>
+            <p className="text-xs text-gray-500 font-bold tracking-widest uppercase mb-1">User Workspace</p>
+            <h1 className="text-3xl font-bold text-black">My Cases</h1>
           </div>
-          <Link to="/workspace" className="rounded-lg bg-black px-4 py-2.5 text-center text-sm font-semibold text-white hover:bg-gray-800">
-            Create New Case
-          </Link>
+          <button
+            onClick={() => navigate('/workspace')}
+            className="bg-black text-white px-6 py-2 rounded-lg font-bold hover:bg-gray-800 transition-colors"
+          >
+            + Create New Case
+          </button>
         </div>
 
+        {/* Search & Filter Bar */}
+        <div className="flex flex-col md:flex-row gap-4 mb-8">
+          <div className="flex-1 relative">
+            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
+            <input
+              type="text"
+              placeholder="Search cases by title or keyword..."
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              className="w-full bg-white border border-gray-300 text-black rounded-lg pl-10 pr-4 py-3 focus:outline-none focus:border-black"
+            />
+          </div>
+          <div className="relative">
+            <Filter className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+              className="bg-white border border-gray-300 text-black rounded-lg pl-10 pr-8 py-3 focus:outline-none focus:border-black appearance-none cursor-pointer"
+            >
+              <option value="All">All Status</option>
+              <option value="Open">Open</option>
+              <option value="In Progress">In Progress</option>
+              <option value="Closed">Closed</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Error State */}
         {error && (
-          <div className="mb-4 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+          <div className="bg-red-50 border border-red-200 text-red-600 p-4 rounded-lg mb-6">
             {error}
           </div>
         )}
 
+        {/* Content Area */}
         {loading ? (
-          <div className="rounded-xl border border-gray-300 bg-white p-10 text-center text-gray-600">Loading your cases...</div>
-        ) : error ? (
-          <div className="rounded-xl border border-gray-300 bg-white p-10 text-center text-gray-900">{error}</div>
-        ) : cases.length === 0 ? (
-          <div className="rounded-2xl border border-gray-300 bg-white px-6 py-16 text-center shadow-sm">
-            <h2 className="text-xl font-bold">No cases yet</h2>
-            <p className="mx-auto mt-2 max-w-md text-sm text-gray-600">Create your first case to begin AI analysis, legal issue mapping, and case management.</p>
-            <Link to="/workspace" className="mt-6 inline-block rounded-lg bg-black px-5 py-3 text-sm font-semibold text-white hover:bg-gray-800">Create New Case</Link>
+          <div className="text-center py-20">
+            <div className="w-10 h-10 border-4 border-black border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
+            <p className="text-gray-500">Loading your cases...</p>
+          </div>
+        ) : filteredCases.length === 0 ? (
+          <div className="bg-white border border-gray-200 rounded-xl p-12 text-center shadow-sm">
+            <FolderOpen className="w-12 h-12 text-gray-400 mx-auto mb-4" />
+            <h3 className="text-lg font-semibold text-black mb-2">No cases found</h3>
+            <p className="text-gray-500 mb-6">
+              {searchTerm || statusFilter !== 'All' ? 'No cases match your search criteria.' : "You haven't created any cases yet."}
+            </p>
+            {!searchTerm && statusFilter === 'All' && (
+              <button
+                onClick={() => navigate('/workspace')}
+                className="bg-black text-white px-6 py-2 rounded-lg font-bold hover:bg-gray-800 transition-colors"
+              >
+                Create Your First Case
+              </button>
+            )}
           </div>
         ) : (
-          <div className="grid gap-5 md:grid-cols-2 xl:grid-cols-3">
-            {cases.map((legalCase) => (
-              <article key={legalCase._id} className="group relative rounded-2xl border border-gray-300 bg-white p-5 shadow-sm">
-                {/* Delete icon — subtle until hover */}
-                <button
-                  type="button"
-                  onClick={() => handleDelete(legalCase)}
-                  disabled={deletingId === legalCase._id}
-                  title="Delete case"
-                  className={`absolute top-4 right-4 rounded-lg p-2 transition ${
-                    deletingId === legalCase._id
-                      ? 'cursor-wait text-gray-400'
-                      : 'text-gray-300 hover:bg-red-50 hover:text-red-600'
-                  }`}
-                >
-                  {deletingId === legalCase._id ? (
-                    <Loader2 size={18} className="animate-spin" />
-                  ) : (
-                    <Trash2 size={18} />
-                  )}
-                </button>
-
-                <h2 className="text-lg font-bold text-gray-900">{legalCase.caseTitle || 'Untitled Case'}</h2>
-                <dl className="mt-4 space-y-3 text-sm">
-                  <div><dt className="text-xs font-semibold uppercase text-gray-600">Citation</dt><dd className="mt-1 break-words text-gray-900">{legalCase.citation || 'Not available'}</dd></div>
-                  <div><dt className="text-xs font-semibold uppercase text-gray-600">Court Name</dt><dd className="mt-1 text-gray-900">{legalCase.courtName || 'Not available'}</dd></div>
-                  <div><dt className="text-xs font-semibold uppercase text-gray-600">Date Added</dt><dd className="mt-1 text-gray-900">{formatDate(legalCase.createdAt)}</dd></div>
-                </dl>
-                <button
-                  type="button"
-                  onClick={() => navigate(`/case-detail/${legalCase._id}`)}
-                  disabled={Boolean(deletingId)}
-                  className="mt-5 w-full rounded-lg bg-black px-4 py-2.5 text-sm font-semibold text-white hover:bg-gray-800 disabled:opacity-60"
-                >
-                  View Workspace
-                </button>
-              </article>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+            {filteredCases.map((legalCase) => (
+              <div
+                key={legalCase._id}
+                className="bg-white rounded-xl border border-gray-200 shadow-sm hover:shadow-md transition-shadow overflow-hidden flex flex-col group"
+              >
+                <div className="p-6 flex-1">
+                  <div className="flex justify-between items-start mb-3">
+                    <h3 className="text-lg font-bold text-black line-clamp-2 pr-2">
+                      {legalCase.caseTitle || 'Untitled Case'}
+                    </h3>
+                    <span className={`px-2 py-1 text-[10px] font-bold uppercase rounded-full whitespace-nowrap border ${getStatusBadge(legalCase.status)}`}>
+                      {legalCase.status || 'Open'}
+                    </span>
+                  </div>
+                  <p className="text-sm text-gray-600 mb-4 line-clamp-3">
+                    {legalCase.summary || 'No summary available for this case.'}
+                  </p>
+                  <div className="text-xs text-gray-400">
+                    Created: {new Date(legalCase.createdAt || Date.now()).toLocaleDateString()}
+                  </div>
+                </div>
+                <div className="px-6 py-4 bg-gray-50 border-t border-gray-200 flex justify-between items-center">
+                  <button
+                    onClick={() => navigate(`/case-detail/${legalCase._id}`)}
+                    className="text-sm font-bold text-black hover:text-gray-700 flex items-center gap-1"
+                  >
+                    Open Workspace <span className="text-lg leading-none">→</span>
+                  </button>
+                  <button
+                    onClick={() => handleDelete(legalCase._id)}
+                    disabled={deletingId === legalCase._id}
+                    className="text-gray-400 hover:text-red-500 transition-colors disabled:opacity-50"
+                    title="Delete Case"
+                  >
+                    <Trash2 className="w-5 h-5" />
+                  </button>
+                </div>
+              </div>
             ))}
           </div>
         )}
       </div>
-    </main>
+    </div>
   );
 }

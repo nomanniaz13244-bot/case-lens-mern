@@ -34,6 +34,8 @@ const userSchema = new mongoose.Schema(
       default: 25,
       min: 0,
     },
+    resetPasswordToken: String,
+    resetPasswordExpires: Date,
   },
   {
     timestamps: true,
@@ -52,6 +54,14 @@ userSchema.pre('save', async function () {
 // Helper method to compare entered password with hashed password
 userSchema.methods.comparePassword = async function (enteredPassword) {
   return await bcrypt.compare(enteredPassword, this.password);
+};
+
+// Generate password reset token
+userSchema.methods.createPasswordResetToken = function () {
+  const resetToken = Math.floor(100000 + Math.random() * 900000) + '';
+  this.resetPasswordToken = resetToken;
+  this.resetPasswordExpires = Date.now() + 10 * 60 * 1000; // 10 minutes expiry
+  return resetToken;
 };
 
 // Alias for convenience
