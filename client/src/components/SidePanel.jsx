@@ -1,17 +1,7 @@
 import React from 'react';
 import { NavLink } from 'react-router-dom';
+import { Activity, BookOpen, Bot, ChartNoAxesCombined, FilePenLine, FolderOpen, FolderPlus, Gavel, LayoutDashboard, Package, Search, FileText, Users, Scale } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import {
-  Bot,
-  BookOpen,
-  FilePenLine,
-  FolderOpen,
-  FolderPlus,
-  Gavel,
-  LayoutDashboard,
-  Scale,
-  Search,
-} from 'lucide-react';
 
 const groups = [
   { title: 'CORE', links: [
@@ -30,9 +20,23 @@ const groups = [
   ]},
 ];
 
+const adminGroups = [
+  { title: 'ADMIN PANEL', links: [
+    { to: '/admin', label: 'Overview', icon: ChartNoAxesCombined, end: true },
+    { to: '/admin/users', label: 'Users', icon: Users },
+    { to: '/admin/cases', label: 'All Cases', icon: FileText },
+    { to: '/admin/statutes', label: 'Legal Laws', icon: Gavel },
+    { to: '/admin/dictionary', label: 'Dictionary', icon: BookOpen },
+    { to: '/admin/draft-templates', label: 'Draft Templates', icon: FilePenLine },
+    { to: '/admin/packages', label: 'Packages & Pricing', icon: Package },
+    { to: '/admin/audit', label: 'Audit Log', icon: Activity },
+  ]},
+];
+
 export default function SidePanel() {
   const { user, isAuthenticated } = useAuth();
-  const adminLinkVisible = isAuthenticated && user?.role === 'admin';
+  const visibleGroups = user?.role === 'admin' ? adminGroups : groups;
+  if (!isAuthenticated) return null;
 
   return (
     <aside className="hidden w-[265px] flex-shrink-0 border-r border-gray-200 bg-gray-50 text-gray-900 md:flex md:flex-col">
@@ -50,7 +54,7 @@ export default function SidePanel() {
         </div>
       </div>
       <nav className="flex-1 overflow-y-auto px-3 pb-5" aria-label="Primary navigation">
-        {groups.map((group) => (
+        {visibleGroups.map((group) => (
           <div key={group.title} className="mb-5">
             <p className="mb-2 px-3 font-mono text-[9px] font-bold tracking-[0.18em] text-gray-400">
               {group.title}
@@ -60,13 +64,8 @@ export default function SidePanel() {
                 <NavLink
                   key={link.to}
                   to={link.to}
-                  className={({ isActive }) =>
-                    `flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition ${
-                      isActive
-                        ? 'bg-black text-white'
-                        : 'border border-gray-300 hover:bg-gray-100 hover:text-gray-900'
-                    }`
-                  }
+                  end={link.end}
+                  className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-[13px] font-medium transition hover:bg-[#F5F5F5]"
                 >
                   <link.icon size={18} strokeWidth={1.8} aria-hidden="true" />
                   {link.label}
@@ -76,7 +75,7 @@ export default function SidePanel() {
           </div>
         ))}
       </nav>
-      {adminLinkVisible && (
+      {user?.role === 'admin' && (
         <div className="border-t border-gray-200 px-5 py-4 font-mono text-[11px] text-gray-400">
           <span className="inline-flex items-center gap-2">
             <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]" />

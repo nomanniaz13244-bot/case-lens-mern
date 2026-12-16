@@ -129,6 +129,7 @@ const bulkImportCases = async (req, res) => {
     }
 
     const existingCases = await LegalCase.find({
+      createdBy: null,
       citation: { $in: Array.from(seenCitations) },
     })
       .select('citation -_id')
@@ -331,11 +332,13 @@ const createWorkspaceCase = async (req, res) => {
       const pattern = { $regex: escapeRegex(keyword), $options: 'i' };
       return [{ caseTitle: pattern }, { summary: pattern }, { keywords: pattern }, { legalLaws: pattern }];
     });
-    const dbReady = mongoose.connection.readyState === 1;
+const dbReady = mongoose.connection.readyState === 1;
     let similarCases = [];
     if (dbReady && keywordConditions.length) {
       try {
-        similarCases = await LegalCase.find({ $or: keywordConditions })
+        similarCases = await LegalCase.find({ createdBy: null, $or: keywordConditions })
+    const similarCases = keywordConditions.length
+      ? await LegalCase.find({ createdBy: null, $or: keywordConditions })
           .select('caseTitle citation courtName summary verdict')
           .limit(3)
           .lean();
@@ -416,12 +419,17 @@ const createCaseWithAIAnalysis = createWorkspaceCase;
 // @access  Protected
 const getCaseById = async (req, res) => {
   try {
-    console.log("Fetching case:", req.params.caseId);
+console.log("Fetching case:", req.params.caseId);
     let legalCase = null;
     if (mongoose.connection.readyState === 1) {
-      legalCase = await LegalCase.findById(req.params.caseId).lean();
+      legalCase = await LegalCase.findOne({
+        _id: req.params.caseId,
+        $or: [{ createdBy: null }, { createdBy: req.user._id }],
+      }).lean();
     } else if (global.memoryDB && Array.isArray(global.memoryDB.cases)) {
-      legalCase = global.memoryDB.cases.find((c) => String(c._id) === String(req.params.caseId)) || null;
+      legalCase = global.memoryDB.cases.find(
+        (c) => String(c._id) === String(req.params.caseId) && (c.createdBy === null || c.createdBy === req.user._id)
+      ) || null;
     }
     if (!legalCase) {
       return res.status(404).json({ success: false, message: 'Case not found.' });
@@ -613,7 +621,7 @@ const createCase = async (req, res) => {
 // @access  Admin
 const getCases = async (req, res) => {
   try {
-    const cases = await LegalCase.find().sort({ createdAt: -1 });
+    const cases = await LegalCase.find({ createdBy: null }).sort({ createdAt: -1 });
 
     return res.status(200).json({
       success: true,

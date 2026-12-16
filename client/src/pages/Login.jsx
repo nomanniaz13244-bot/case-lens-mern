@@ -9,6 +9,16 @@ export default function Login() {
   const [error, setError] = useState(null);
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
+  const [notice] = useState(location.state?.notice || '');
+  const redirectPath = location.state?.from?.pathname || '/dashboard';
+
+  const handleChange = (e) => {
+    setFormData((prev) => ({
+      ...prev,
+      [e.target.name]: e.target.value,
+    }));
+    if (error) setError('');
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -21,11 +31,18 @@ export default function Login() {
       setLoading(true);
       setError(null);
       const response = await axios.post('/api/auth/login', { email, password });
-      
+
       localStorage.setItem('token', response.data.token);
       localStorage.setItem('case_lens_token', response.data.token);
-      
-      navigate('/dashboard');
+
+      const resUserRole = response.data.role;
+      const isAdmin = resUserRole === 'admin';
+
+      if (isAdmin) {
+        navigate('/admin', { replace: true });
+      } else {
+        navigate(redirectPath, { replace: true });
+      }
     } catch (err) {
       setError(err.response?.data?.message || 'Invalid email or password.');
     } finally {
@@ -36,7 +53,6 @@ export default function Login() {
   return (
     <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
       <div className="w-full max-w-md">
-        
         {/* Logo */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 bg-black rounded-2xl mb-4">
@@ -53,6 +69,7 @@ export default function Login() {
               {error}
             </div>
           )}
+          {notice && <div role="status" className="mb-5 rounded-xl border border-green-300 bg-green-50 p-3.5 text-sm text-green-800">{notice}</div>}
 
           <form onSubmit={handleSubmit} className="space-y-5">
             <div>
@@ -110,7 +127,6 @@ export default function Login() {
             </p>
           </div>
         </div>
-        
       </div>
     </div>
   );

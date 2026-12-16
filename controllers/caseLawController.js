@@ -22,7 +22,7 @@ const searchCaseLaws = async (req, res) => {
       let matched = null;
       try {
         matched = await LegalCase
-          .find({ $text: { $search: query } }, { score: { $meta: 'textScore' } })
+          .find({ createdBy: null, $text: { $search: query } }, { score: { $meta: 'textScore' } })
           .sort({ score: { $meta: 'textScore' } })
           .limit(25)
           .select('caseTitle citation courtName summary facts createdAt judgmentDate')
@@ -35,7 +35,7 @@ const searchCaseLaws = async (req, res) => {
       if (!matched) {
         const pattern = { $regex: escapeRegex(query), $options: 'i' };
         matched = await LegalCase
-          .find({ $or: [{ caseTitle: pattern }, { citation: pattern }, { summary: pattern }, { fullText: pattern }] })
+          .find({ createdBy: null, $or: [{ caseTitle: pattern }, { citation: pattern }, { summary: pattern }, { fullText: pattern }] })
           .limit(15)
           .select('caseTitle citation courtName summary facts createdAt judgmentDate')
           .lean();
@@ -64,7 +64,7 @@ const searchCaseLaws = async (req, res) => {
         if (year) dbConditions.push({ citation: { $regex: `(^|\\D)${year}(\\D|$)` } });
 
         if (dbConditions.length > 0) {
-          const filterOnly = await LegalCase.find({ $and: dbConditions })
+          const filterOnly = await LegalCase.find({ createdBy: null, $and: dbConditions })
             .limit(15)
             .select('caseTitle citation courtName summary facts createdAt judgmentDate')
             .lean();
@@ -88,12 +88,12 @@ const searchCaseLaws = async (req, res) => {
       if (year) dbConditions.push({ citation: { $regex: `(^|\\D)${year}(\\D|$)` } });
 
       const results = dbConditions.length
-        ? await LegalCase.find({ $and: dbConditions })
+        ? await LegalCase.find({ createdBy: null, $and: dbConditions })
             .sort({ createdAt: -1 })
             .limit(15)
             .select('caseTitle citation courtName summary facts createdAt judgmentDate')
             .lean()
-        : await LegalCase.find({})
+        : await LegalCase.find({ createdBy: null })
             .sort({ createdAt: -1 })
             .limit(15)
             .select('caseTitle citation courtName summary facts createdAt judgmentDate')
@@ -126,7 +126,7 @@ const getSimilarCases = async (req, res) => {
     if (!caseId || caseId === 'undefined' || !/^[a-f\d]{24}$/i.test(caseId)) {
       return res.status(400).json({ success: false, message: 'A valid case id is required.' });
     }
-    const source = await LegalCase.findById(caseId).lean();
+    const source = await LegalCase.findOne({ _id: caseId, createdBy: null }).lean();
     if (!source) {
       return res.status(404).json({ success: false, message: 'Case not found.' });
     }
@@ -155,7 +155,7 @@ const getSimilarCases = async (req, res) => {
     if (keywords.length > 0) {
       try {
         similarCases = await LegalCase
-          .find({ _id: { $ne: source._id }, $text: { $search: keywords.join(' ') } }, { score: { $meta: 'textScore' } })
+          .find({ createdBy: null, _id: { $ne: source._id }, $text: { $search: keywords.join(' ') } }, { score: { $meta: 'textScore' } })
           .sort({ score: { $meta: 'textScore' } })
           .limit(5)
           .select('caseTitle citation courtName summary facts createdAt judgmentDate')
@@ -171,7 +171,7 @@ const getSimilarCases = async (req, res) => {
           { facts: { $regex: escapeRegex(keyword), $options: 'i' } },
         ]);
         similarCases = await LegalCase
-          .find({ _id: { $ne: source._id }, $or: regexConditions })
+          .find({ createdBy: null, _id: { $ne: source._id }, $or: regexConditions })
           .limit(5)
           .select('caseTitle citation courtName summary facts createdAt judgmentDate')
           .lean();

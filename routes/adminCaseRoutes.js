@@ -1,7 +1,7 @@
 const multer = require('multer');
 const express = require('express');
 const router = express.Router();
-const { protect } = require('../middleware/authMiddleware');
+const { protect, admin } = require('../middleware/authMiddleware');
 
 // Multer configuration for CSV bulk import (disk storage with uploads directory)
 const csvUpload = multer({ dest: 'uploads/' });
@@ -66,21 +66,21 @@ router.post('/upload', protect, workspaceUpload.single('file'), uploadDocument);
 // @desc    Get admin statistics
 // @route   GET /api/admin/stats
 // @access  Admin (protected + role check)
-router.get('/stats', protect, getAdminStats);
+router.get('/stats', protect, admin, getAdminStats);
 
 // @desc    Get all users
 // @route   GET /api/admin/users
 // @access  Admin (protected + role check)
-router.get('/users', protect, getAllUsers);
+router.get('/users', protect, admin, getAllUsers);
 
 // Existing routes
 router.get('/my-cases', protect, getUserCases);
-router.post('/create-ai', protect, analysisUpload.single('file'), createCaseWithAIAnalysis);
-router.post('/bulk-import', protect, handleCsvUpload, bulkImportCases);
+router.post('/create-ai', protect, admin, analysisUpload.single('file'), createCaseWithAIAnalysis);
+router.post('/bulk-import', protect, admin, handleCsvUpload, bulkImportCases);
 
 router.route('/')
-  .post(createCase)
-  .get(getCases);
+  .post(protect, admin, createCase)
+  .get(protect, admin, getCases);
 
 // @desc    Get a case by ID
 // @route   GET /api/workspace/case/:caseId

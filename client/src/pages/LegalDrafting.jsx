@@ -142,6 +142,7 @@ const buildWordDocument = (title, content) => `<!doctype html>
 
 export default function LegalDrafting() {
   const [documentType, setDocumentType] = useState(DOCUMENT_TYPES[0]);
+  const [customDocumentTypes, setCustomDocumentTypes] = useState([]);
   const [instructions, setInstructions] = useState('');
   const [content, setContent] = useState('');
   const [lastSavedContent, setLastSavedContent] = useState('');
@@ -163,6 +164,7 @@ export default function LegalDrafting() {
 
   const isDirty = Boolean(content) && content !== lastSavedContent;
   const busy = generating || Boolean(editAction) || saving;
+  const documentTypeOptions = [...DOCUMENT_TYPES, ...customDocumentTypes.filter((template) => !DOCUMENT_TYPES.includes(template.name)).map((template) => template.name)];
 
   const fetchDrafts = useCallback(async () => {
     setLoadingDrafts(true);
@@ -182,6 +184,12 @@ export default function LegalDrafting() {
   useEffect(() => {
     fetchDrafts();
   }, [fetchDrafts]);
+
+  useEffect(() => {
+    axios.get('/api/drafting/templates')
+      .then((response) => setCustomDocumentTypes(response.data?.data || []))
+      .catch(() => setCustomDocumentTypes([]));
+  }, []);
 
   // Close any open draft menu when clicking anywhere else on the page.
   useEffect(() => {
@@ -336,9 +344,10 @@ export default function LegalDrafting() {
 
   const handleLoadDraft = (draft) => {
     resetMessages();
-    setDocumentType(
-      DOCUMENT_TYPES.includes(draft.documentType) ? draft.documentType : DOCUMENT_TYPES[0]
-    );
+    if (!DOCUMENT_TYPES.includes(draft.documentType) && !customDocumentTypes.some((template) => template.name === draft.documentType)) {
+      setCustomDocumentTypes((current) => [...current, { name: draft.documentType, description: 'Saved draft template' }]);
+    }
+    setDocumentType(draft.documentType || DOCUMENT_TYPES[0]);
     setInstructions(draft.instructions || '');
     setContent(draft.generatedContent || '');
     setLastSavedContent(draft.generatedContent || '');
@@ -524,7 +533,7 @@ export default function LegalDrafting() {
                 disabled={generating || Boolean(editAction)}
                 className="w-full rounded-xl border border-[#E5E5E5] bg-white px-3 py-2.5 text-sm text-[#1A1A1A] outline-none transition focus:border-black focus:ring-2 focus:ring-black/5 disabled:bg-gray-50"
               >
-                {DOCUMENT_TYPES.map((type) => (
+                {documentTypeOptions.map((type) => (
                   <option key={type} value={type}>
                     {type}
                   </option>

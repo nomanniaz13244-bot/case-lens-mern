@@ -80,6 +80,7 @@ const inMemoryChatSession = {
 };
 
 // ─── chatWithAI ────────────────────────────────────────────────────────────
+
 // Real implementation uses MongoDB LegalCase search + AI. Fallback uses in-memory.
 
 const NO_CASES_DISCLAIMER =
@@ -125,12 +126,14 @@ const chatWithAI = async (req, res) => {
     if (isDbConnected) {
       try {
         relevantCases = await LegalCase.find({
+          createdBy: null,
           $or: [
             { caseTitle: searchRegex },
             { summary: searchRegex },
             { facts: searchRegex },
             { legalLaws: searchRegex },
           ],
+          $text: { $search: effectiveKeywords.join(' ') }
         })
           .limit(5)
           .lean();
@@ -143,6 +146,22 @@ const chatWithAI = async (req, res) => {
     // ── 2. Fall back to inMemoryCases if MongoDB returned nothing ─────────────
     if (relevantCases.length === 0) {
       relevantCases = searchCasesInMemory(message);
+      if (relevantCases.length === 0) {
+        const regexConditions = effectiveKeywords.flatMap((keyword) => {
+          const pattern = { $regex: escapeRegex(keyword), $options: 'i' };
+          return [
+            { caseTitle: pattern },
+            { summary: pattern },
+            { facts: pattern },
+            { legalLaws: pattern },
+          ];
+        });
+        if (regexConditions.length > 0) {
+          relevantCases = await LegalCase.find({ createdBy: null, $or: regexConditions })
+            .limit(3)
+            .select('caseTitle citation courtName summary keywords -_id');
+        }
+      }
     }
 
     console.log('Found Cases:', relevantCases.length);
@@ -265,7 +284,7 @@ const caseSpecificChat = async (req, res) => {
         ? legalCase.legalLaws
         : (legalCase.lawsApplied || []);
 
-      const cap = (value, max) => String(value || '').replace(/\\s+/g, ' ').trim().slice(0, max);
+      const cap = (value, max) => String(value || '').replace(/\s+/g, ' ').trim().slice(0, max);
       const context = [
         `Title: ${cap(legalCase.caseTitle, 200)}`,
         `Summary: ${cap(legalCase.summary, 2000) || 'Not available'}`,
@@ -320,6 +339,7 @@ const caseSpecificChat = async (req, res) => {
     // Fallback: search in-memory cases
     const legalCase = findCaseByIdInMemory(caseId);
     if (!legalCase) return res.status(404).json({ success: false, message: 'Case not found.' });
+    if (legalCase.createdBy && String(legalCase.createdBy) !== String(userId)) return res.status(404).json({ success: false, message: 'Case not found.' });
 
     const laws = legalCase.lawsApplied || legalCase.lawsApplied || [];
 
@@ -416,7 +436,7 @@ const simpleCaseChat = async (req, res) => {
   }
 };
 
-// explainLaw - simplified for in-memory fallback
+// explainLaw - simplified for fallback
 const explainLaw = async (req, res) => {
   try {
     const text = String(req.body?.text ?? '').trim();
@@ -436,7 +456,7 @@ const explainLaw = async (req, res) => {
     }
 
     // For fallback, just return a simple explanation based on the text
-    const cappedText = text.replace(/\\s+/g, ' ').trim().slice(0, 12000);
+    const cappedText = text.replace(/\s+/g, ' ').trim().slice(0, 12000);
 
     // Simple fallback: return first 200 chars as "explanation"
     const simpleExplanation = cappedText.substring(0, 200) + (cappedText.length > 200 ? '...' : '');
@@ -528,7 +548,7 @@ const summarizeJudgment = async (req, res) => {
     }
 
     // Fallback: return a brief summary of the first part of the text
-    const cappedText = text.replace(/\\s+/g, ' ').trim().slice(0, 2000);
+    const cappedText = text.replace(/\s+/g, ' ').trim().slice(0, 2000);
     const summary = 'Summary: ' + cappedText.substring(0, 200) + (cappedText.length > 200 ? '...' : '');
 
     return res.status(200).json({ success: true, data: { answer: summary } });
@@ -547,7 +567,7 @@ const extractPrinciples = async (req, res) => {
     }
 
     // Fallback: extract first few sentences as principles
-    const cappedText = text.replace(/\\s+/g, ' ').trim().slice(0, 2000);
+    const cappedText = text.replace(/\s+/g, ' ').trim().slice(0, 2000);
     const principles = cappedText.split('.').slice(0, 5).join('. ') + '.';
 
     return res.status(200).json({ success: true, data: { answer: principles } });
@@ -629,6 +649,11 @@ const toggleMessageStar = async (req, res) => {
       return res.status(400).json({ success: false, message: 'caseId parameter is required.' });
     }
 
+    const legalCase = await LegalCase.findById(caseId);
+    if (!legalCase) return res.status(404).json({ success: false, message: 'Case not found.' });
+    const effectiveUserId = req.user?._id || req.user?.id;
+    if (legalCase.createdBy && String(legalCase.createdBy) !== String(effectiveUserId)) return res.status(404).json({ success: false, message: 'Case not found.' });
+
     const session = await ChatSession.findOne({ userId, caseId });
 
     if (!session || !Array.isArray(session.messages)) {
@@ -663,4 +688,5 @@ const toggleMessageStar = async (req, res) => {
 };
 
 // Export all functions
-module.exports = { chatWithAI, caseSpecificChat, simpleCaseChat, explainLaw, summarizeJudgment, extractPrinciples, defineTerm, searchCasesInMemory, findCaseByIdInMemory, getCaseChatHistory, toggleMessageStar };
+module.exports = {
+  chatWithAI, caseSpecificChat, simpleCaseChat, explainLaw, summarizeJudgment, extractPrinciples, defineTerm, searchCasesInMemory, findCaseByIdInMemory, getCaseChatHistory, toggleMessageStar };

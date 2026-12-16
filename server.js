@@ -1,7 +1,21 @@
-const express = require('express');
 const dotenv = require('dotenv');
+dotenv.config();
+const express = require('express');
 const cors = require('cors');
-const mongoose = require('mongoose');
+
+// Route imports
+const authRoutes = require('./routes/authRoutes');
+const adminCaseRoutes = require('./routes/adminCaseRoutes');
+const aiRoutes = require('./routes/aiRoutes');
+const caseLawRoutes = require('./routes/caseLawRoutes');
+const researchRoutes = require('./routes/researchRoutes');
+const draftingRoutes = require('./routes/draftingRoutes');
+const dictionaryRoutes = require('./routes/dictionaryRoutes');
+const chatRoutes = require('./routes/chatRoutes');
+const caseRoutes = require('./routes/caseRoutes');
+const searchRoutes = require('./routes/searchRoutes');
+const workspaceRoutes = require('./routes/workspaceRoutes');
+const adminRoutes = require('./routes/adminRoutes');
 
 // ─── In-Memory Database Fallback ──────────────────────────────────────────
 // Use this when MongoDB Atlas connection fails due to network issues.
@@ -53,11 +67,11 @@ const createMemoryDB = () => {
   };
 };
 
-// ─── Load environment variables from .env file ──────────────────────────────
-dotenv.config();
+// ─── Load environment variables from .env file ─────────────────────────────
+// dotenv.config() already called above
 
 // ─── Announce AI Provider ──────────────────────────────────────────────────
-console.log(`🤖 AI Provider set to: ${String(process.env.AI_PROVIDER || 'gemini').trim().toLowerCase()}`);
+console.log(`dY- AI Provider set to: ${String(process.env.AI_PROVIDER || 'gemini').trim().toLowerCase()}`);
 
 // ─── Connect to MongoDB or Fallback to In-Memory ────────────────────────────
 let dbConnected = false;
@@ -68,7 +82,7 @@ const connectDB = async () => {
 
   const uri = process.env.MONGO_URI;
   if (!uri) {
-    console.warn('⚠️ MONGO_URI not provided, using in-memory database');
+    console.warn('MONGO_URI not provided, using in-memory database');
     memoryDB = createMemoryDB();
     dbConnected = false;
     global.dbConnected = dbConnected;
@@ -77,11 +91,11 @@ const connectDB = async () => {
   }
 
   try {
-    console.log('🔄 Connecting to MongoDB Atlas...');
+    console.log('o Connecting to MongoDB Atlas...');
     await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 10000, // 10-second timeout — fail fast, don't hang
+      serverSelectionTimeoutMS: 10000, // 10-second timeout - fail fast, don't hang
     });
-    console.log('\x1b[32m✅ MongoDB Atlas Connected successfully!\x1b[0m');
+    console.log('\x1b[32m. MongoDB Atlas Connected successfully!\x1b[0m');
     dbConnected = true;
     global.dbConnected = dbConnected;
     // Drop legacy unique index on citation if it exists from an older schema
@@ -95,7 +109,7 @@ const connectDB = async () => {
     global.memoryDB = memoryDB;
   } catch (error) {
     console.error(
-      '\x1b[31m❌ Atlas Connection Failed. Falling back to in-memory database.\x1b[0m'
+      '\x1b[31mO Atlas Connection Failed. Falling back to in-memory database.\x1b[0m'
     );
     console.error(`   Details: ${error.message}`);
     memoryDB = createMemoryDB();
@@ -105,7 +119,7 @@ const connectDB = async () => {
   }
 };
 
-// ─── Graceful shutdown ───────────────────────────────────────────────────────
+// ─── Graceful shutdown ─────────────────────────────────────────────────────
 const stopDB = async () => {
   try {
     await mongoose.connection.close();
@@ -114,30 +128,33 @@ const stopDB = async () => {
     memoryDB.users = [];
     memoryDB.cases = [];
   }
-  console.log('🛑 In-memory database cleared.');
+  console.log('In-memory database cleared.');
 };
 
-// ─── Import Routes After DB Setup ────────────────────────────────────────────
-const authRoutes = require('./routes/authRoutes');
-const aiRoutes = require('./routes/aiRoutes');
-const searchRoutes = require('./routes/searchRoutes');
-const adminCaseRoutes = require('./routes/adminCaseRoutes');
-const caseRoutes = require('./routes/caseRoutes');
-const workspaceRoutes = require('./routes/workspaceRoutes');
-const researchRoutes = require('./routes/researchRoutes');
-const caseLawRoutes = require('./routes/caseLawRoutes');
-const dictionaryRoutes = require('./routes/dictionaryRoutes');
-const draftingRoutes = require('./routes/draftingRoutes');
+// ─── Seed Legal Dictionary ─────────────────────────────────────────────────
+const seedDictionary = require('./scripts/seedDictionary');
 
-// ─── Express App ────────────────────────────────────────────────────────────
+// Connect to MongoDB and make sure the Legal Dictionary is populated.
+connectDB()
+  .then(() => seedDictionary({ onlyIfEmpty: true }))
+  .then((result) => {
+    if (result?.seeded) {
+      console.log(`dY"s Legal Dictionary auto-seeded with ${result.seeded} terms.`);
+    }
+  })
+  .catch((error) => {
+    console.error(`MONGO_URI,? Legal Dictionary auto-seed skipped: ${error.message}`);
+  });
+
+// ─── Express App ───────────────────────────────────────────────────────────
 const app = express();
 
-// ─── Middleware ──────────────────────────────────────────────────────────────
+// ─── Middleware ────────────────────────────────────────────────────────────
 app.use(cors());
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
-// ─── Inject memory DB into request for routes that need it ──────────────────
+// ─── Inject memory DB into request for routes that need it ───────────────────
 app.use((req, res, next) => {
   if (!dbConnected && memoryDB) {
     req.memoryDB = memoryDB;
@@ -159,7 +176,7 @@ app.use((req, res, next) => {
   next();
 });
 
-// ─── Routes ──────────────────────────────────────────────────────────────────
+// ─── Routes ────────────────────────────────────────────────────────────────
 // Health-check / root route
 app.get('/', (req, res) => {
   res.json({ success: true, message: 'Case Lens AI API Running' });
@@ -168,10 +185,13 @@ app.get('/', (req, res) => {
 // Authentication Module
 app.use('/api/auth', authRoutes);
 
+// Admin Module
+app.use('/api/admin', adminRoutes);
+
 // Legal Search Module
 app.use('/api/search', searchRoutes);
 
-// Dev-only: seed sample legal cases → GET /api/seed
+// Dev-only: seed sample legal cases
 app.get('/api/seed', (req, res) => {
   if (dbConnected) {
     return res.json({ success: true, message: 'MongoDB seeding not implemented in fallback mode' });
@@ -206,7 +226,7 @@ app.get('/api/seed', (req, res) => {
       memoryDB.cases.push(c);
     }
   });
-  return res.json({ success: true, message: '✅ 3 sample cases imported into in-memory DB', count: sampleCases.length });
+  return res.json({ success: true, message: 'No. 3 sample cases imported into in-memory DB', count: sampleCases.length });
 });
 
 // Admin Case Management Routes
@@ -225,26 +245,26 @@ app.use('/api/drafting', draftingRoutes);
 // Legal Dictionary Module
 app.use('/api/dictionary', dictionaryRoutes);
 // Compatibility mount: admin create-ai also resolves under /api/workspace/create-ai.
-app.use('/api/workspace', adminCaseRoutes);
+app.use('/api/workspace/create-ai', adminCaseRoutes);
 
-// ─── 404 Handler ────────────────────────────────────────────────────────────
+// ─── 404 Handler ───────────────────────────────────────────────────────────
 app.use((req, res) => {
   res.status(404).json({ success: false, message: `Route ${req.originalUrl} not found` });
 });
 
-// ─── Start Server ────────────────────────────────────────────────────────────
+// ─── Start Server ──────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 5000;
 
 const server = app.listen(PORT, async () => {
-  console.log(`🚀 Server running on port ${PORT}`);
+  console.log(`Server running on port ${PORT}`);
   await connectDB();
-  console.log(`📊 Database mode: ${dbConnected ? 'MongoDB Atlas' : 'In-Memory Fallback'}`);
+  console.log(`Database mode: ${dbConnected ? 'MongoDB Atlas' : 'In-Memory Fallback'}`);
 });
 
 // Graceful shutdown
 const _stopDB = stopDB;
 process.on('SIGINT', async () => {
-  console.log('\n👋 Shutting down...');
+  console.log('\nShutting down...');
   await _stopDB();
   server.close(() => process.exit(0));
 });
@@ -253,7 +273,7 @@ process.on('SIGTERM', async () => {
   server.close(() => process.exit(0));
 });
 process.on('unhandledRejection', async (reason) => {
-  console.error('⚠️ Unhandled promise rejection (server kept alive):', reason);
+  console.error('Unhandled promise rejection (server kept alive):', reason);
 });
 
 // Export for testing and server control

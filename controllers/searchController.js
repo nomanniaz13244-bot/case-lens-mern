@@ -35,7 +35,7 @@ const searchCasesInMemory = (searchTerm, page = 1, limit = 10) => {
   return { total, cases, searchMode: 'in-memory' };
 };
 
-// ─── Search legal cases by query string ───────────────────────────────────────
+// ─── Search legal cases by query string ────────────────────────────────────
 // @desc    Search legal cases by query string
 // @route   GET /api/search?q=<query>
 // @access  Public
@@ -43,7 +43,7 @@ const searchCases = async (req, res) => {
   try {
     const { q, page = 1, limit = 10 } = req.query;
 
-    // ── Validate query ────────────────────────────────────────────────────────
+    // Validate query
     if (!q || q.trim() === '') {
       return res.status(400).json({
         success: false,
@@ -53,7 +53,7 @@ const searchCases = async (req, res) => {
 
     const searchTerm = q.trim();
 
-    // ── Strategy 1: In-Memory Search ──────────────────────────────────────────
+    // Strategy 1: In-Memory Search
     // Used when MongoDB is not connected.
     if (!global.dbConnected) {
       const { total, cases, searchMode } = searchCasesInMemory(searchTerm, page, limit);
@@ -70,10 +70,10 @@ const searchCases = async (req, res) => {
       });
     }
 
-    // ── Strategy 2: MongoDB Full-Text Search ──────────────────────────────────
-    // Preferred — uses the text index for fast, relevance-ranked results.
+    // Strategy 2: MongoDB Full-Text Search
+    // Preferred - uses the text index for fast, relevance-ranked results.
     try {
-      const textQuery = { $text: { $search: searchTerm } };
+      const textQuery = { createdBy: null, $text: { $search: searchTerm } };
 
       let totalQuery = 0;
       let casesQuery;
@@ -93,8 +93,27 @@ const searchCases = async (req, res) => {
         casesQuery = [];
       }
 
-      const total = totalQuery || inMemoryCases.length;
-      const cases = casesQuery || [];
+      // Combine text search results with regex fallback
+      const regex = new RegExp(searchTerm, 'i');
+      const regexQuery = {
+        createdBy: null,
+        $or: [
+          { caseTitle: regex },
+          { citation: regex },
+          { courtName: regex },
+          { summary: regex },
+          { keywords: regex },
+        ],
+      };
+
+      // Use text search results if available, otherwise fall back to regex
+      const finalCases = casesQuery && casesQuery.length > 0
+        ? casesQuery
+        : await LegalCase.find(regexQuery)
+          .limit(Number(limit))
+          .select('-fullText -__v');
+
+      const total = totalQuery || (await LegalCase.countDocuments(regexQuery));
 
       return res.status(200).json({
         success: true,
@@ -103,11 +122,11 @@ const searchCases = async (req, res) => {
         total,
         page: Number(page),
         pages: Math.ceil(total / Number(limit)),
-        count: cases.length,
-        data: cases,
+        count: finalCases.length,
+        data: finalCases,
       });
     } catch (error) {
-      console.error('❌ searchCases error:', error.message);
+      console.error('Search error:', error.message);
       return res.status(500).json({
         success: false,
         message: 'Server error during search',
@@ -115,7 +134,7 @@ const searchCases = async (req, res) => {
       });
     }
   } catch (error) {
-    console.error('❌ searchCases error:', error.message);
+    console.error('Search error:', error.message);
     return res.status(500).json({
       success: false,
       message: 'Server error during search',
@@ -124,7 +143,8 @@ const searchCases = async (req, res) => {
   }
 };
 
-// ─── @desc    Get a single legal case by ID
+// ─── Get a single legal case by ID ─────────────────────────────────────────
+// @desc    Get a single legal case by ID
 // @route   GET /api/search/:id
 // @access  Public
 const getCaseById = async (req, res) => {
@@ -150,7 +170,6 @@ const getCaseById = async (req, res) => {
 
     // Fall back to in-memory
     const legalCase = findCaseById(id);
-
     if (!legalCase) {
       return res.status(404).json({
         success: false,
@@ -163,7 +182,7 @@ const getCaseById = async (req, res) => {
       data: legalCase,
     });
   } catch (error) {
-    console.error('❌ getCaseById error:', error.message);
+    console.error('Get case by ID error:', error.message);
     return res.status(500).json({
       success: false,
       message: 'Server error',
@@ -172,68 +191,15 @@ const getCaseById = async (req, res) => {
   }
 };
 
-// ─── @desc    Seed sample legal cases (dev/testing only) ───────────────────────
+// ─── Seed sample legal cases (dev/testing only) ────────────────────────────
+// @desc    Seed sample legal cases
 // @route   POST /api/search/seed
 // @access  Public (disable in production)
 const seedCases = async (req, res) => {
   try {
-    if (global.dbConnected) {
-      // Real MongoDB seeding
-      await LegalCase.deleteMany();
+    // HEAD: Seed only public cases (createdBy: null), keep lawyer's workspace cases
+    await LegalCase.deleteMany({ createdBy: null });
 
-      const sampleCases = [
-        {
-          caseTitle: 'Roe v. Wade',
-          citation: '410 U.S. 113 (1973)',
-          courtName: 'United States Supreme Court',
-          summary:
-            'Landmark decision establishing that the Constitution of the United States generally protects the liberty to choose to have an abortion.',
-          keywords: ['abortion', 'privacy', 'constitutional', 'fourteenth amendment'],
-        },
-        {
-          caseTitle: 'Brown v. Board of Education',
-          citation: '347 U.S. 483 (1954)',
-          courtName: 'United States Supreme Court',
-          summary:
-            'Unanimous decision declaring that racial segregation in public schools is unconstitutional, overruling Plessy v. Ferguson.',
-          keywords: ['segregation', 'education', 'civil rights', 'equal protection'],
-        },
-        {
-          caseTitle: 'Miranda v. Arizona',
-          citation: '384 U.S. 436 (1966)',
-          courtName: 'United States Supreme Court',
-          summary:
-            'Decision requiring that suspects be informed of their rights before police interrogation, giving rise to the Miranda warning.',
-          keywords: ['criminal law', 'fifth amendment', 'police', 'self-incrimination', 'rights'],
-        },
-        {
-          caseTitle: 'Marbury v. Madison',
-          citation: '5 U.S. 137 (1803)',
-          courtName: 'United States Supreme Court',
-          summary:
-            'Foundational case establishing the principle of judicial review, allowing courts to invalidate laws that violate the Constitution.',
-          keywords: ['judicial review', 'constitution', 'separation of powers', 'landmark'],
-        },
-        {
-          caseTitle: 'Plessy v. Ferguson',
-          citation: '163 U.S. 537 (1896)',
-          courtName: 'United States Supreme Court',
-          summary:
-            'Decision that upheld racial segregation under the "separate but equal" doctrine, later overruled by Brown v. Board of Education.',
-          keywords: ['segregation', 'civil rights', 'racial discrimination', 'fourteenth amendment'],
-        },
-      ];
-
-      const inserted = await LegalCase.insertMany(sampleCases);
-      return res.status(201).json({
-        success: true,
-        message: `✅ ${inserted.length} sample legal cases seeded successfully.`,
-        data: inserted,
-      });
-    }
-
-    // In-memory seeding
-    await LegalCase.deleteMany(); // clear any existing
     const sampleCases = [
       {
         caseTitle: 'Roe v. Wade',
@@ -277,24 +243,14 @@ const seedCases = async (req, res) => {
       },
     ];
 
-    sampleCases.forEach((caseData) => {
-      const newCase = {
-        _id: Date.now().toString() + Math.random().toString(36),
-        ...caseData,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      };
-      inMemoryCases.push(newCase);
-    });
-
+    const inserted = await LegalCase.insertMany(sampleCases);
     return res.status(201).json({
       success: true,
-      message: `✅ ${sampleCases.length} sample legal cases seeded into in-memory DB successfully.`,
-      count: sampleCases.length,
-      data: sampleCases,
+      message: `No. ${inserted.length} sample legal cases seeded successfully.`,
+      data: inserted,
     });
   } catch (error) {
-    console.error('❌ seedCases error:', error.message);
+    console.error('Seed cases error:', error.message);
     return res.status(500).json({
       success: false,
       message: 'Seeding failed',

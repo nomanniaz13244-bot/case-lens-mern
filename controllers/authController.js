@@ -19,9 +19,8 @@ const findUserByEmail = (email) => {
 };
 
 // Helper: hash password (fallback - plain compare for in-memory only)
+// In production with MongoDB, use bcrypt
 const hashPassword = async (password) => {
-  // For in-memory fallback, store plain password and compare plain
-  // In production with MongoDB, use bcrypt
   return password;
 };
 
@@ -35,7 +34,7 @@ const comparePasswords = async (entered, stored) => {
 // @access  Public
 const register = async (req, res) => {
   try {
-    const { fullName, email, password, role } = req.body;
+    const { fullName, email, password, profession, organization } = req.body;
 
     console.log('Register Payload:', req.body);
 
@@ -51,6 +50,12 @@ const register = async (req, res) => {
         success: false,
         message: 'Password must be at least 6 characters long',
       });
+    }
+
+    // Jawad: Validate profession if provided
+    const professions = ['advocate', 'lawyer', 'legal_researcher', 'law_student', 'law_firm', 'other'];
+    if (profession && !professions.includes(profession)) {
+      return res.status(400).json({ success: false, message: 'Please choose a valid profession.' });
     }
 
     // Check if user already exists (MongoDB or In-Memory)
@@ -69,8 +74,8 @@ const register = async (req, res) => {
       const user = await User.create({
         fullName: fullName.trim(),
         email: normalizedEmail,
-        password,
-        role: role && ['user', 'admin'].includes(role) ? role : 'user',
+        password, // In production use bcrypt.hash, but fallback stores plain
+        role: ['user', 'admin'].includes(role) ? role : 'user',
         credits: 25,
       });
 
@@ -103,7 +108,10 @@ const register = async (req, res) => {
       fullName: fullName.trim(),
       email: normalizedEmail,
       password: await hashPassword(password),
-      role: role && ['user', 'admin'].includes(role) ? role : 'user',
+      role: ['user', 'admin'].includes(role) ? role : 'user',
+      approvalStatus: 'pending',
+      profession: profession || 'other',
+      organization: String(organization || '').trim(),
       credits: 25,
       resetPasswordToken: '',
       resetPasswordExpires: null,
@@ -111,17 +119,17 @@ const register = async (req, res) => {
     };
     inMemoryUsers.push(user);
 
-    const token = generateToken(user._id);
-
     return res.status(201).json({
       success: true,
-      message: 'Account registered successfully',
-      token,
+      message: 'Registration submitted. Your account is waiting for administrator approval.',
       user: {
         _id: user._id,
         fullName: user.fullName,
         email: user.email,
         role: user.role,
+        approvalStatus: user.approvalStatus,
+        profession: user.profession,
+        organization: user.organization,
         credits: user.credits,
       },
     });
@@ -134,7 +142,7 @@ const register = async (req, res) => {
   }
 };
 
-// ─── Authenticate user & get token ───────────────────────────────────────────
+// ─── Authenticate user & get token ─────────────────────────────────────────
 // @desc    Authenticate user & get token
 // @route   POST /api/auth/login
 // @access  Public
@@ -159,7 +167,7 @@ const login = async (req, res) => {
     if (dbReady) {
       user = await User.findOne({ email: normalizedEmail });
       if (user) {
-        isMatch = await user.comparePassword(password);
+        isMatch = await comparePasswords(password, user.password);
       }
     } else {
       user = findUserByEmail(normalizedEmail);
@@ -175,6 +183,13 @@ const login = async (req, res) => {
       });
     }
 
+    if (user.approvalStatus === 'pending') {
+      return res.status(403).json({ success: false, approvalStatus: 'pending', message: 'Your account is waiting for administrator approval.' });
+    }
+    if (user.approvalStatus === 'rejected') {
+      return res.status(403).json({ success: false, approvalStatus: 'rejected', message: 'Your registration was not approved. Please contact an administrator.' });
+    }
+
     const token = generateToken(user._id);
 
     return res.status(200).json({
@@ -186,6 +201,9 @@ const login = async (req, res) => {
         fullName: user.fullName,
         email: user.email,
         role: user.role,
+        approvalStatus: user.approvalStatus || 'approved',
+        profession: user.profession,
+        organization: user.organization,
         credits: user.credits,
       },
     });
@@ -198,7 +216,7 @@ const login = async (req, res) => {
   }
 };
 
-// ─── Get current logged in user profile ───────────────────────────────────────
+// ─── Get current logged in user profile ────────────────────────────────────
 // @desc    Get current logged in user profile
 // @route   GET /api/auth/me
 // @access  Private
@@ -233,7 +251,14 @@ const getMe = async (req, res) => {
         fullName: user.fullName,
         email: user.email,
         role: user.role,
+        approvalStatus: user.approvalStatus || 'approved',
+        profession: user.profession,
+        organization: user.organization,
         credits: user.credits,
+        subscriptionPackageName: user.subscriptionPackageName,
+        subscriptionStatus: user.subscriptionStatus,
+        subscriptionStartedAt: user.subscriptionStartedAt,
+        subscriptionEndsAt: user.subscriptionEndsAt,
         createdAt: user.createdAt,
       },
     });
@@ -302,7 +327,7 @@ const forgotPassword = async (req, res) => {
   }
 };
 
-// ─── Reset Password ───────────────────────────────────────────────────────
+// ─── Reset Password ────────────────────────────────────────────────────────
 // @desc    Reset password with token
 // @route   POST /api/auth/reset-password/:token
 // @access  Public
@@ -368,11 +393,7 @@ const resetPassword = async (req, res) => {
   }
 };
 
-// ─── Get current logged in user profile ───────────────────────────────────────
-// @desc    Get current logged in user profile
-// @route   GET /api/auth/me
-// @access  Private
-
+// Export all functions
 module.exports = {
   register,
   login,

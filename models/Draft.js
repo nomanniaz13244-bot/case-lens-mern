@@ -21,10 +21,6 @@ const draftSchema = new mongoose.Schema(
     documentType: {
       type: String,
       required: [true, 'Document type is required'],
-      enum: {
-        values: DOCUMENT_TYPES,
-        message: '{VALUE} is not a supported document type',
-      },
       trim: true,
     },
 

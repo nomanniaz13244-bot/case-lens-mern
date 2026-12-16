@@ -20,9 +20,7 @@ export default function Navbar() {
         </span>
         <div>
           <span className="block text-sm font-bold tracking-wide text-gray-900">Case Lens AI</span>
-          <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-gray-500">
-            Legal Intelligence
-          </span>
+          <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-gray-500">Legal Intelligence</span>
         </div>
       </Link>
 
@@ -39,6 +37,9 @@ export default function Navbar() {
             <span className="hidden sm:inline">Credits: </span>
             <span>{user?.credits ?? 0}</span>
           </div>
+          {user?.role !== 'admin' && <div className="rounded-xl bg-black px-3 py-2 text-xs font-bold text-white">
+            <span className="hidden sm:inline">Credits: </span>{user?.credits ?? 0}
+          </div>}
           <button
             type="button"
             onClick={handleLogout}
@@ -49,14 +50,22 @@ export default function Navbar() {
           </button>
           <button
             type="button"
-            onClick={handleLogout}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 bg-gray-100/80 px-3 py-2 text-xs font-semibold text-gray-700 transition hover:border-gray-300/60 hover:bg-gray-100 hover:text-gray-300"
+            className="relative rounded-xl border border-[#E5E5E5] bg-white p-2.5 text-black hover:bg-[#F5F5F5]"
+            aria-label="Notifications"
           >
-            <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>Logout</span>
+            <span aria-hidden="true">Bell</span>
+            <span className="hidden" />
           </button>
         </div>
       )}
+      <button
+        type="button"
+        onClick={handleLogout}
+        className="inline-flex items-center gap-1.5 rounded-xl border border-gray-300 bg-gray-100/80 px-3 py-2 text-xs font-semibold text-gray-700 transition hover:border-gray-300/60 hover:bg-gray-100 hover:text-gray-300"
+      >
+        <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+        <span>Logout</span>
+      </button>
     </nav>
   );
 }

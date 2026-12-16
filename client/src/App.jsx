@@ -1,4 +1,3 @@
-
 import AdminPanel from './pages/AdminPanel';
 import React from 'react';
 import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom';
@@ -8,6 +7,7 @@ import AIChat from './pages/AIChat';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
+import Admin from './pages/Admin';
 import CaseDetail from './pages/CaseDetail';
 import CaseWorkspace from './pages/CaseWorkspace';
 import LegalDrafting from './pages/LegalDrafting';
@@ -48,6 +48,9 @@ function DashboardLayout() {
     </ProtectedRoute>
   );
 }
+
+const protectedPage = (page) => <ProtectedRoute>{page}</ProtectedRoute>;
+const adminPage = (page) => <ProtectedRoute adminOnly>{page}</ProtectedRoute>;
 
 export default function App() {
   return (
