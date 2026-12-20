@@ -170,9 +170,20 @@ const { seedDefaultPackages } = require('./controllers/subscriptionController');
 const app = express();
 
 // ─── Middleware ────────────────────────────────────────────────────────────
-// CORS: allow frontend origin from env, or * for dev; enable credentials
-const frontendUrl = process.env.FRONTEND_URL || '';
-app.use(cors({ origin: frontendUrl.split(',') || '*', credentials: true }));
+const corsOrigins = [
+  process.env.CLIENT_URL,
+  'https://case-lens-mern.vercel.app',
+  'http://localhost:5173',
+  'http://localhost:3000',
+].filter(Boolean);
+
+app.use(cors({
+  origin: corsOrigins,
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization'],
+}));
+console.log(`CORS enabled for: ${corsOrigins.join(', ')}`);
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
