@@ -177,12 +177,8 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
-<<<<<<< HEAD
-// Preflight (OPTIONS) requests are answered by the cors() middleware above.
-=======
 // ❌ REMOVED: app.options('*', cors()) — Express 5 / path-to-regexp v8 does NOT support bare '*' wildcard
 // cors() middleware above already handles OPTIONS preflight automatically
->>>>>>> 2a9f6a2 (fix: safe JWT verify + jsonwebtoken dependency)
 
 // ─── Body Parsers ──────────────────────────────────────────────────────────
 app.use(express.json({ limit: '50mb' }));
