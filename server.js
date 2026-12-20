@@ -173,27 +173,20 @@ const app = express();
 // ✅ JSON body parser - registered BEFORE routes so auth (/api/auth/register, /api/auth/login)
 // can parse JSON request bodies properly
 
-// ✅ CORS configuration - hardcoded Vercel origin as primary fallback
-// CRITICAL: On Railway, process.env.CLIENT_URL may not be loaded correctly.
-// Always include the exact Vercel deployment origin to ensure frontend can call API.
-const corsOrigins = [
-  'https://case-lens-mern.vercel.app',     // ✅ Hardcoded primary Vercel origin
-  process.env.CLIENT_URL,                     // Optional: custom domain if set
-  'http://localhost:5173',                    // Development Vite
-  'http://localhost:3000',                    // Development Node
-].filter(Boolean); // Remove any undefined/null values
-
+// ✅ CORS configuration - before all routes
+// Hardcoded Vercel origin + localhost dev origins. On Railway, process.env.CLIENT_URL
+// may not be loaded correctly, so the Vercel origin is always included as fallback.
 app.use(cors({
-  origin: corsOrigins,
+  origin: ['https://case-lens-mern.vercel.app', 'http://localhost:5173'],
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
-console.log(`CORS enabled for: ${corsOrigins.join(', ')}`);
-
-// ✅ Handle OPTIONS preflight for all routes
+// ✅ Handle OPTIONS preflight for all routes BEFORE routes
 app.options('*', cors());
+
+console.log('CORS enabled for: https://case-lens-mern.vercel.app, http://localhost:5173');
 
 // ✅ JSON body parser - must be registered BEFORE any route that expects JSON bodies
 // Auth routes (/api/auth/register, /api/auth/login) need this to parse req.body
