@@ -183,8 +183,7 @@ app.use(cors({
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
-// ✅ Handle OPTIONS preflight for all routes BEFORE routes
-app.options('*', cors());
+// Preflight (OPTIONS) requests are answered by the cors() middleware above.
 
 console.log('CORS enabled for: https://case-lens-mern.vercel.app, http://localhost:5173');
 
