@@ -241,7 +241,7 @@ export const AuthProvider = ({ children }) => {
   };
 
   const refreshUser = async () => {
-    const currentToken = getToken();
+    const currentToken = localStorage.getItem(TOKEN_KEY) || localStorage.getItem(FALLBACK_TOKEN_KEY);
     if (!currentToken) return null;
     try {
       const res = await axios.get('/api/auth/me', {
@@ -262,7 +262,7 @@ export const AuthProvider = ({ children }) => {
     user,
     token,
     loading,
-    isAuthenticated: Boolean(token || getToken()),
+    isAuthenticated: Boolean(token || localStorage.getItem(TOKEN_KEY) || localStorage.getItem(FALLBACK_TOKEN_KEY)),
     login,
     register,
     verifyOtp,
