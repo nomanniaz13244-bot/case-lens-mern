@@ -37,7 +37,8 @@ const protect = async (req, res, next) => {
       // Verify token
       const decoded = jwt.verify(token, process.env.JWT_SECRET);
 
-      // Fetch user from DB (MongoDB or In-Memory)
+      // Fetch fresh user from DB (MongoDB or In-Memory)
+      let dbUser = null;
       if (mongoose.connection.readyState === 1) {
         if (!mongoose.isValidObjectId(decoded.id)) {
           return res.status(401).json({
@@ -45,8 +46,10 @@ const protect = async (req, res, next) => {
             message: 'Not authorized, invalid session. Please log in again.',
           });
         }
-        req.user = await User.findById(decoded.id).select('-password');
-        if (!req.user) {
+        // Fetch full user from DB - this ensures req.user.isActive and req.user.role
+        // are always fresh from the database
+        dbUser = await User.findById(decoded.id).select('-password');
+        if (!dbUser) {
           return res.status(401).json({
             success: false,
             message: 'User no longer exists',
@@ -54,21 +57,48 @@ const protect = async (req, res, next) => {
         }
       } else {
         // In-memory fallback
-        req.user = {
+        dbUser = inMemoryUsers.find((u) => u._id === decoded.id) || {
           _id: decoded.id,
-          id: decoded.id,
-          role: 'user',
+          role: decoded.role || 'user',
+          isActive: true,
+          approvalStatus: 'approved',
           email: decoded.email || '',
+          fullName: decoded.fullName || 'User',
         };
       }
 
-      if (!req.user.isActive) {
-        return res.status(403).json({ success: false, message: 'This account has been suspended. Contact an administrator.' });
+      // CRITICAL CHECK: Only block when isActive is explicitly false; treat missing isActive as true
+      if (dbUser.isActive === false) {
+        return res.status(403).json({
+          success: false,
+          message: 'Account suspended.',
+        });
       }
 
-      if (req.user.approvalStatus === 'pending' || req.user.approvalStatus === 'rejected') {
-        return res.status(403).json({ success: false, message: req.user.approvalStatus === 'pending' ? 'Your account is waiting for administrator approval.' : 'Your registration was not approved.' });
+      // Email verification check - block unverified accounts
+      if (dbUser.emailVerified === false) {
+        return res.status(403).json({
+          success: false,
+          message: 'Please verify your email first. Check your inbox for the OTP.',
+        });
       }
+
+      req.user = {
+        id: dbUser._id,
+        _id: dbUser._id,
+        role: dbUser.role || 'user',
+        isActive: dbUser.isActive !== false,
+        email: dbUser.email || '',
+        fullName: dbUser.fullName || '',
+        credits: dbUser.credits ?? 25,
+        plan: dbUser.plan || 'Free',
+        subscription: dbUser.subscription || {
+          plan: dbUser.plan || 'Free',
+          status: dbUser.subscriptionStatus === 'active' ? 'active' : 'none',
+          startDate: dbUser.subscriptionStartedAt || null,
+          endDate: dbUser.subscriptionEndsAt || null,
+        },
+      };
 
       return next();
     } catch (error) {
@@ -90,16 +120,15 @@ const protect = async (req, res, next) => {
   next();
 };
 
-// Optional admin middleware
-const admin = (req, res, next) => {
-  if (req.user && req.user.role === 'admin') {
-    next();
-  } else {
-    res.status(403).json({
+// Admin middleware - runs AFTER protect
+const isAdmin = (req, res, next) => {
+  if (req.user?.role !== 'admin') {
+    return res.status(403).json({
       success: false,
-      message: 'Forbidden: Admin access required',
+      message: 'Admin only',
     });
   }
+  return next();
 };
 
-module.exports = { protect, admin };
+module.exports = { protect, admin: isAdmin, isAdmin };

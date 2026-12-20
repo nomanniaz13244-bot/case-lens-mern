@@ -1,5 +1,7 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import axios from 'axios';
+import ReactMarkdown from 'react-markdown';
+import { useAuth } from '../context/AuthContext';
 import {
   ChevronsRight,
   ChevronLeft,
@@ -15,6 +17,28 @@ import {
 const AI_API_URL = '/api/ai/chat';
 const CHAT_HISTORY_URL = '/api/chat/history';
 const CHAT_SESSION_URL = '/api/chat';
+
+const markdownComponents = {
+  h1: ({ children }) => <h1 className="text-base font-bold text-black mt-3 mb-1.5 border-b border-gray-200 pb-1">{children}</h1>,
+  h2: ({ children }) => <h2 className="text-sm font-bold text-black mt-3 mb-1">{children}</h2>,
+  h3: ({ children }) => <h3 className="text-xs font-bold uppercase tracking-wider text-black mt-2.5 mb-1">{children}</h3>,
+  p: ({ children }) => <p className="text-sm leading-relaxed text-[#1A1A1A] mb-2 last:mb-0">{children}</p>,
+  strong: ({ children }) => <strong className="font-bold text-black">{children}</strong>,
+  ul: ({ children }) => <ul className="list-disc pl-5 space-y-1 my-2 text-sm text-[#1A1A1A]">{children}</ul>,
+  ol: ({ children }) => <ol className="list-decimal pl-5 space-y-1 my-2 text-sm text-[#1A1A1A]">{children}</ol>,
+  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+  blockquote: ({ children }) => <blockquote className="border-l-2 border-black pl-3 italic text-gray-700 my-2">{children}</blockquote>,
+  table: ({ children }) => <div className="overflow-x-auto my-2"><table className="w-full border-collapse border border-gray-200 text-xs">{children}</table></div>,
+  thead: ({ children }) => <thead className="bg-gray-100 text-black font-semibold">{children}</thead>,
+  th: ({ children }) => <th className="border border-gray-200 px-2.5 py-1.5 text-left">{children}</th>,
+  td: ({ children }) => <td className="border border-gray-200 px-2.5 py-1.5">{children}</td>,
+  code: ({ inline, children }) =>
+    inline ? (
+      <code className="rounded bg-gray-100 px-1.5 py-0.5 font-mono text-xs text-black border border-gray-200">{children}</code>
+    ) : (
+      <pre className="overflow-x-auto rounded-lg bg-gray-900 p-3 font-mono text-xs text-gray-100 my-2"><code>{children}</code></pre>
+    ),
+};
 
 // Quick prompts for the empty/welcome state
 const QUICK_PROMPTS = [
@@ -41,6 +65,7 @@ const QUICK_PROMPTS = [
 ];
 
 export default function AIChat() {
+  const { updateUser, refreshUser } = useAuth();
   const [messages, setMessages] = useState([
     {
       id: 'init-1',
@@ -154,6 +179,11 @@ How can I assist your legal matter today?`,
       };
 
       setMessages((prev) => [...prev, assistantMessage]);
+      const updatedCredits = res.data?.credits ?? payload?.credits;
+      if (typeof updatedCredits === 'number' && updateUser) {
+        updateUser({ credits: updatedCredits });
+      }
+      if (refreshUser) refreshUser();
       fetchHistory();
     } catch (err) {
       const detail =
@@ -686,9 +716,13 @@ How can Case Lens AI assist you with case precedents, legal research, or draftin
                   )}
 
                   {/* Message Body with clean paragraph/markdown support */}
-                  <div className="whitespace-pre-wrap space-y-2">
-                    {msg.text}
-                  </div>
+                  {msg.sender === 'assistant' ? (
+                    <div className="space-y-1.5">
+                      <ReactMarkdown components={markdownComponents}>{msg.text || ''}</ReactMarkdown>
+                    </div>
+                  ) : (
+                    <div className="whitespace-pre-wrap">{msg.text}</div>
+                  )}
 
                   {/* Cited Cases for Assistant Messages */}
                   {msg.sender === 'assistant' &&
@@ -714,7 +748,7 @@ How can Case Lens AI assist you with case precedents, legal research, or draftin
                                 className="rounded-lg border border-gray-200 bg-[#F5F5F5] px-3 py-2"
                               >
                                 <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
-                                  <span className="text-xs font-semibold text-white">
+                                  <span className="text-xs font-semibold text-black">
                                     {title}
                                   </span>
                                   {citation && (

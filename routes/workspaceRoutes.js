@@ -1,7 +1,13 @@
 const express = require('express');
 const multer = require('multer');
 const { protect } = require('../middleware/authMiddleware');
-const { createWorkspaceCase, getUserCases, getCaseById } = require('../controllers/adminCaseController');
+const {
+  createWorkspaceCase,
+  getUserCases,
+  getCaseById,
+  uploadDocument,
+  deleteUserCase,
+} = require('../controllers/adminCaseController');
 const { caseSpecificChat } = require('../controllers/aiController');
 
 const router = express.Router();
@@ -12,6 +18,8 @@ const upload = multer({
 
 router.get('/my-cases', protect, getUserCases);
 router.get('/case/:caseId', protect, getCaseById);
+router.delete('/case/:id', protect, deleteUserCase);
+router.post('/upload', protect, upload.single('file'), uploadDocument);
 router.post('/create', protect, upload.single('file'), createWorkspaceCase);
 router.post('/create-ai', protect, upload.single('file'), createWorkspaceCase);
 router.post('/chat', protect, caseSpecificChat);

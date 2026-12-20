@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import axios from 'axios';
+import { useAuth } from '../context/AuthContext';
 import {
   AlertCircle,
   Check,
@@ -141,6 +142,7 @@ const buildWordDocument = (title, content) => `<!doctype html>
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function LegalDrafting() {
+  const { updateUser, refreshUser } = useAuth();
   const [documentType, setDocumentType] = useState(DOCUMENT_TYPES[0]);
   const [customDocumentTypes, setCustomDocumentTypes] = useState([]);
   const [instructions, setInstructions] = useState('');
@@ -240,6 +242,11 @@ export default function LegalDrafting() {
       setLastSavedContent(generatedContent);
       setDraftId(draft?._id || null);
       setNotice('Draft generated and saved to your account.');
+      const updatedCredits = response.data?.credits ?? draft?.credits;
+      if (typeof updatedCredits === 'number' && updateUser) {
+        updateUser({ credits: updatedCredits });
+      }
+      if (refreshUser) refreshUser();
       fetchDrafts();
     } catch (requestError) {
       setError(
@@ -296,6 +303,7 @@ export default function LegalDrafting() {
           ? 'Draft improved and saved.'
           : 'Draft simplified and saved.'
       );
+      if (refreshUser) refreshUser();
       fetchDrafts();
     } catch (requestError) {
       setError(

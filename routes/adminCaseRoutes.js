@@ -21,6 +21,7 @@ const {
   getMyCases,
   getCaseById,
   deleteUserCase,
+  updateCaseStatus,
 } = require('../controllers/adminCaseController');
 
 // Multer configuration for workspace uploads (PDF, images, text) - memory storage
@@ -86,5 +87,6 @@ router.route('/')
 // @route   GET /api/workspace/case/:caseId
 // @access  Protected
 router.get('/case/:caseId', protect, getCaseById);
+router.patch('/case/:caseId/status', protect, updateCaseStatus);
 
 module.exports = router;

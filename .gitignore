@@ -8,6 +8,8 @@ dist/
 
 # Environment Variables (keep secrets safe!)
 .env
+.env.local
+.env.production
 
 # Logs
 logs/

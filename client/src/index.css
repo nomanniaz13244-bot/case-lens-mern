@@ -58,6 +58,21 @@ body,
   }
 }
 
+.admin-content {
+  color: #0f172a;
+}
+
+.admin-content table th {
+  background-color: #f8fafc;
+  color: #475569;
+  font-weight: 600;
+}
+
+.admin-content table td {
+  color: #1e293b;
+  font-weight: 500;
+}
+
 /* Legal Dictionary — Urdu (Nastaliq) typography */
 .font-urdu {
   font-family: 'Noto Nastaliq Urdu', 'Jameel Noori Nastaleeq', 'Noto Naskh Arabic', serif;

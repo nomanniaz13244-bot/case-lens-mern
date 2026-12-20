@@ -21,6 +21,6 @@ router.post('/explain-law', protect, explainLaw);
 router.post('/summarize-judgment', protect, summarizeJudgment);
 router.post('/extract-principles', protect, extractPrinciples);
 router.post('/define-term', defineTerm);
-router.patch('/case-chat/:caseId/star/:messageIndex', protect, toggleMessageStar);
+router.patch('/case-chat/:caseId/star/:messageId', protect, toggleMessageStar);
 
 module.exports = router;

@@ -7,7 +7,6 @@ import AIChat from './pages/AIChat';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
-import Admin from './pages/Admin';
 import CaseDetail from './pages/CaseDetail';
 import CaseWorkspace from './pages/CaseWorkspace';
 import LegalDrafting from './pages/LegalDrafting';
@@ -81,12 +80,11 @@ export default function App() {
             <Route path="/case-detail/:caseId/case-laws" element={<CaseLaws />} />
             <Route path="/case-detail/:caseId/precedents" element={<Precedents />} />
             <Route path="/case-detail/:caseId/arguments" element={<Arguments />} />
-            <Route path="/admin" element={<AdminPanel />} />
+            <Route path="/admin" element={adminPage(<AdminPanel />)} />
+            <Route path="/admin/*" element={adminPage(<AdminPanel />)} />
           </Route>
 
           {/* Redirects & Fallback */}
-          <Route path="/admin" element={<Navigate to="/dashboard" replace />} />
-          <Route path="/admin/*" element={<Navigate to="/dashboard" replace />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </AuthProvider>

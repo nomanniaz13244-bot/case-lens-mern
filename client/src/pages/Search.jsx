@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import axios from 'axios';
+import BrandMark from '../components/BrandMark';
 
-const API_BASE_URL = 'http://localhost:5000/api/search';
+const API_BASE_URL = '/api/search';
 
 export default function Search() {
   const [query, setQuery] = useState('');
@@ -44,7 +45,7 @@ export default function Search() {
     } catch (err) {
       const message =
         err.response?.data?.message ||
-        'Could not reach the search service. Ensure the backend is running on port 5000.';
+        'Could not reach the search service. Please verify the backend is running.';
       setError(message);
       setResults([]);
       setMeta({ total: 0, searchMode: '' });
@@ -54,21 +55,19 @@ export default function Search() {
   };
 
   return (
-    <div className="min-h-screen bg-[#050B14] font-sans text-slate-100">
-      <header className="border-b border-slate-800 bg-[#0A1526] text-white shadow-sm">
+    <div className="min-h-screen bg-white font-sans text-black">
+      <header className="border-b border-gray-200 bg-gray-50 text-black shadow-sm">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-6 py-5">
           <div className="flex items-center gap-3">
-            <span className="grid h-10 w-10 place-items-center rounded-lg border border-cyan-400/40 bg-cyan-500/10 text-lg font-black text-cyan-300">
-              CL
-            </span>
+            <BrandMark />
             <div>
-              <h1 className="text-lg font-bold leading-tight text-white">Case Lens AI</h1>
-              <p className="font-mono text-xs text-cyan-400/80">Legal Research &amp; Precedent Search</p>
+              <h1 className="text-lg font-bold leading-tight text-black">Case Lens AI</h1>
+              <p className="font-mono text-xs text-gray-600">Legal Research &amp; Precedent Search</p>
             </div>
           </div>
           <Link
             to="/workspace"
-            className="rounded-lg bg-cyan-400 px-4 py-2 text-sm font-semibold text-slate-950 transition hover:bg-cyan-300"
+            className="rounded-lg bg-black px-4 py-2 text-sm font-semibold text-white transition hover:bg-gray-800"
           >
             New Case
           </Link>
@@ -76,11 +75,11 @@ export default function Search() {
       </header>
 
       <main className="mx-auto max-w-5xl px-6 py-10 pb-16">
-        <section className="rounded-2xl border border-slate-800 bg-[#0A1526] p-6 shadow-sm sm:p-8">
-          <h2 className="text-center text-2xl font-extrabold tracking-tight text-white sm:text-3xl">
+        <section className="rounded-2xl border border-gray-200 bg-gray-50 p-6 shadow-sm sm:p-8">
+          <h2 className="text-center text-2xl font-extrabold tracking-tight text-black sm:text-3xl">
             Search Legal Precedents
           </h2>
-          <p className="mx-auto mt-2 max-w-xl text-center text-sm text-slate-400">
+          <p className="mx-auto mt-2 max-w-xl text-center text-sm text-gray-600">
             Search by case title, citation, court, keywords or judgment summary.
           </p>
 
@@ -91,16 +90,16 @@ export default function Search() {
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="e.g. Miranda rights, PLD 2024 SC 182, Supreme Court..."
-                className="w-full flex-1 rounded-xl border border-slate-700 bg-[#050B14] px-4 py-3 text-sm text-slate-100 shadow-sm outline-none transition placeholder:text-slate-500 focus:border-cyan-400"
+                className="w-full flex-1 rounded-xl border border-gray-300 bg-white px-4 py-3 text-sm text-black shadow-sm outline-none transition placeholder:text-gray-400 focus:border-black"
               />
               <button
                 type="submit"
                 disabled={loading}
-                className="inline-flex items-center justify-center gap-2 rounded-xl bg-cyan-400 px-6 py-3 text-sm font-semibold text-slate-950 shadow-md transition hover:bg-cyan-300 disabled:cursor-not-allowed disabled:bg-slate-800 disabled:text-slate-500"
+                className="inline-flex items-center justify-center gap-2 rounded-xl bg-black px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-gray-800 disabled:cursor-not-allowed disabled:bg-gray-200 disabled:text-gray-500"
               >
                 {loading ? (
                   <>
-                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-slate-950/30 border-t-slate-950" />
+                    <span className="h-4 w-4 animate-spin rounded-full border-2 border-white/30 border-t-white" />
                     Searching...
                   </>
                 ) : (
@@ -112,14 +111,14 @@ export default function Search() {
         </section>
 
         {error && (
-          <div className="mt-6 flex items-start gap-3 rounded-xl border border-red-500/40 bg-red-950/40 px-4 py-3 text-sm text-red-300">
+          <div className="mt-6 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">
             <span className="font-bold">!</span>
             <span>{error}</span>
           </div>
         )}
 
         {searched && !loading && !error && (
-          <p className="mt-6 text-sm text-slate-400">
+          <p className="mt-6 text-sm text-gray-600">
             {meta.total} result{meta.total === 1 ? '' : 's'} found
             {meta.searchMode ? ` · mode: ${meta.searchMode}` : ''}
           </p>
@@ -130,12 +129,12 @@ export default function Search() {
             {[0, 1, 2].map((i) => (
               <div
                 key={i}
-                className="animate-pulse rounded-xl border border-slate-800 bg-[#0A1526] p-6"
+                className="animate-pulse rounded-xl border border-gray-200 bg-gray-50 p-6"
               >
-                <div className="h-5 w-2/3 rounded bg-slate-800" />
-                <div className="mt-3 h-4 w-1/3 rounded bg-slate-800" />
-                <div className="mt-4 h-4 w-full rounded bg-slate-900" />
-                <div className="mt-2 h-4 w-5/6 rounded bg-slate-900" />
+                <div className="h-5 w-2/3 rounded bg-gray-200" />
+                <div className="mt-3 h-4 w-1/3 rounded bg-gray-200" />
+                <div className="mt-4 h-4 w-full rounded bg-gray-100" />
+                <div className="mt-2 h-4 w-5/6 rounded bg-gray-100" />
               </div>
             ))}
           </div>
@@ -147,13 +146,13 @@ export default function Search() {
               <Link
                 key={item._id}
                 to={`/case-detail/${item._id}`}
-                className="block rounded-xl border border-slate-800 bg-[#0A1526] p-6 shadow-sm transition hover:border-cyan-400/50 focus:outline-none"
+                className="block rounded-xl border border-gray-200 bg-white p-6 shadow-sm transition hover:border-black focus:outline-none"
                 aria-label={`View case details for ${item.caseTitle}`}
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <h3 className="text-lg font-bold text-white">{item.caseTitle}</h3>
+                  <h3 className="text-lg font-bold text-black">{item.caseTitle}</h3>
                   {item.citation && (
-                    <span className="rounded-md border border-cyan-400/25 bg-cyan-500/10 px-2.5 py-1 font-mono text-xs font-semibold text-cyan-300">
+                    <span className="rounded-md border border-gray-300 bg-gray-50 px-2.5 py-1 font-mono text-xs font-semibold text-black">
                       {item.citation}
                     </span>
                   )}
@@ -161,15 +160,15 @@ export default function Search() {
 
                 <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
                   {item.courtName && (
-                    <span className="font-semibold text-slate-200">{item.courtName}</span>
+                    <span className="font-semibold text-gray-800">{item.courtName}</span>
                   )}
                   {item.caseType && (
-                    <span className="rounded-full bg-slate-800 px-2.5 py-0.5 text-xs font-medium text-slate-300">
+                    <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-medium text-gray-700">
                       {item.caseType}
                     </span>
                   )}
                   {item.decisionDate && (
-                    <span className="text-xs text-slate-400">
+                    <span className="text-xs text-gray-600">
                       {new Date(item.decisionDate).toLocaleDateString('en-GB', {
                         day: 'numeric',
                         month: 'short',
@@ -180,7 +179,7 @@ export default function Search() {
                 </div>
 
                 {item.summary && (
-                  <p className="mt-3 text-sm leading-relaxed text-slate-400">{item.summary}</p>
+                  <p className="mt-3 text-sm leading-relaxed text-gray-600">{item.summary}</p>
                 )}
 
                 {Array.isArray(item.keywords) && item.keywords.length > 0 && (
@@ -188,7 +187,7 @@ export default function Search() {
                     {item.keywords.map((kw, i) => (
                       <span
                         key={i}
-                        className="rounded-md border border-slate-700 bg-[#050B14] px-2 py-0.5 text-xs text-slate-300"
+                        className="rounded-md border border-gray-200 bg-gray-50 px-2 py-0.5 text-xs text-gray-700"
                       >
                         {kw}
                       </span>
@@ -201,18 +200,18 @@ export default function Search() {
         )}
 
         {!loading && searched && !error && results.length === 0 && (
-          <div className="mt-8 rounded-xl border border-dashed border-slate-700 bg-[#0A1526] px-6 py-16 text-center">
-            <h3 className="text-lg font-semibold text-white">No matching cases</h3>
-            <p className="mt-1 text-sm text-slate-400">
+          <div className="mt-8 rounded-xl border border-dashed border-gray-300 bg-gray-50 px-6 py-16 text-center">
+            <h3 className="text-lg font-semibold text-black">No matching cases</h3>
+            <p className="mt-1 text-sm text-gray-600">
               Try a different keyword, citation, or court name.
             </p>
           </div>
         )}
 
         {!searched && !loading && (
-          <div className="mt-8 rounded-xl border border-dashed border-slate-700 bg-[#0A1526] px-6 py-16 text-center">
-            <h3 className="text-lg font-semibold text-white">Start your research</h3>
-            <p className="mt-1 text-sm text-slate-400">
+          <div className="mt-8 rounded-xl border border-dashed border-gray-300 bg-gray-50 px-6 py-16 text-center">
+            <h3 className="text-lg font-semibold text-black">Start your research</h3>
+            <p className="mt-1 text-sm text-gray-600">
               Enter a legal term above to search indexed judgments and precedents.
             </p>
           </div>

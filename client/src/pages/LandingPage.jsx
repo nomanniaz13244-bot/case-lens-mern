@@ -1,17 +1,80 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import LandingNavbar from '../components/LandingNavbar';
 import {
   Activity,
   ArrowRight,
   Bot,
   BrainCircuit,
   CheckCircle2,
+  ArrowDown,
   FilePenLine,
   GitBranch,
-  Scale,
+  Mail,
+  MapPin,
+  Network,
+  Phone,
   Search,
   ShieldCheck,
+  Upload,
 } from 'lucide-react';
+import BrandMark from '../components/BrandMark';
+
+const WORKFLOW_STEPS = [
+  {
+    title: 'Upload / Enter Case',
+    description: 'FIR, case file, or legal query',
+    icon: Upload,
+  },
+  {
+    title: 'AI Analysis',
+    description: 'Extracts key facts, sections under PPC/CrPC, and precedents',
+    icon: Search,
+  },
+  {
+    title: 'Neural Mind Map',
+    description: 'Visualizes parties, facts, grounds, and opposing view',
+    icon: Network,
+  },
+  {
+    title: 'Draft Legal Pleadings / AI Brief',
+    description: 'Generated in seconds',
+    icon: FilePenLine,
+  },
+  {
+    title: 'Consult AI Lawyer Bot & Export',
+    description: 'Grounded in your case files',
+    icon: Bot,
+  },
+];
+
+function GithubIcon({ size = 20 }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.111.82-.261.82-.577v-2.234c-3.338.726-4.043-1.416-4.043-1.416-.546-1.387-1.333-1.756-1.333-1.756-1.09-.745.083-.729.083-.729 1.205.084 1.84 1.237 1.84 1.237 1.07 1.834 2.807 1.304 3.492.997.108-.775.418-1.305.762-1.605-2.665-.304-5.466-1.333-5.466-5.931 0-1.311.469-2.381 1.236-3.221-.124-.303-.536-1.524.117-3.176 0 0 1.008-.322 3.301 1.23a11.5 11.5 0 0 1 3.003-.404c1.018.005 2.045.138 3.003.404 2.291-1.552 3.297-1.23 3.297-1.23.655 1.652.243 2.873.12 3.176.77.84 1.235 1.91 1.235 3.221 0 4.61-2.805 5.624-5.475 5.921.43.372.823 1.102.823 2.222v3.293c0 .319.216.694.825.576C20.565 22.092 24 17.597 24 12.297c0-6.627-5.373-12-12-12" />
+    </svg>
+  );
+}
+
+function LinkedinIcon({ size = 20 }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      width={size}
+      height={size}
+      fill="currentColor"
+      aria-hidden="true"
+    >
+      <path d="M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.35V9h3.414v1.561h.049c.476-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433a2.062 2.062 0 1 1 0-4.124 2.062 2.062 0 0 1 0 4.124zM3.55 9h3.573v11.452H3.55V9zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z" />
+    </svg>
+  );
+}
 
 const FEATURES = [
   {
@@ -97,8 +160,11 @@ export default function LandingPage() {
       className="relative min-h-screen w-full overflow-x-hidden bg-white text-gray-900 selection:bg-gray-100/30 selection:text-gray-800"
       style={{ fontFamily: "'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif" }}
     >
-      {/* Hero Section (50/50 Split) */}
-      <section className="mx-auto w-full max-w-7xl px-4 pt-14 pb-16 sm:px-6 sm:pt-20 sm:pb-24 lg:px-8">
+      {/* Navbar */}
+      <LandingNavbar />
+
+      {/* Hero Section */}
+      <section id="home" className="mx-auto w-full max-w-7xl px-4 pt-14 pb-16 sm:px-6 sm:pt-20 sm:pb-24 lg:px-8">
         <div className="grid grid-cols-1 items-center gap-12 lg:grid-cols-2 lg:gap-14">
           {/* Left Column: Balanced Typography & Trust Pills */}
           <div className="text-center lg:text-left">
@@ -109,7 +175,7 @@ export default function LandingPage() {
 
             <h1 className="mt-6 text-3xl font-bold tracking-[-0.025em] text-gray-900 sm:text-4xl lg:text-[2.75rem] xl:text-[3.15rem] leading-[1.14]">
               Pakistan&apos;s First
-              <span className="bg-gradient-to-r from-gray-300 via-gray-400 to-gray-300 bg-clip-text text-transparent">
+              <span className="bg-clip-text text-transparent bg-gradient-to-r from-slate-900 to-slate-500">
                 AI-Powered
               </span>
               Legal Assistant
@@ -161,9 +227,7 @@ export default function LandingPage() {
 
           {/* Right Column: Large High-Fidelity Neural Mind Map Mockup */}
           <div className="w-full">
-            <div
-              className="relative w-full"
-            >
+            <div className="relative w-full">
               {/* Layered dark-grey spotlight glow behind mockup */}
               <div className="pointer-events-none absolute -inset-4 rounded-3xl bg-gradient-to-tr from-gray-200/15 via-gray-300/10 to-gray-200/15 blur-3xl" />
 
@@ -210,51 +274,15 @@ export default function LandingPage() {
                 {/* Expanded High-Fidelity Neural Mind Map Canvas */}
                 <div className="relative h-[410px] sm:h-[440px] w-full overflow-hidden p-4">
                   {/* Subtle dot-matrix background */}
-                  <div
-                    className="pointer-events-none absolute inset-0 opacity-25"
-                    style={{
-                      backgroundImage:
-                        'radial-gradient(rgba(0,0,0,0.03) 1px, transparent 1px)',
-                      backgroundSize: '22px 22px',
-                    }}
-                  />
+                  <div className="pointer-events-none absolute inset-0 opacity-25" style={{ backgroundImage: 'radial-gradient(rgba(0,0,0,0.03) 1px, transparent 1px)', backgroundSize: '22px 22px' }} />
 
                   {/* Animated Connector Lines */}
-                  <svg
-                    viewBox="0 0 600 400"
-                    className="pointer-events-none absolute inset-0 h-full w-full"
-                    fill="none"
-                    aria-hidden="true"
-                  >
+                  <svg viewBox="0 0 600 400" className="pointer-events-none absolute inset-0 h-full w-full" fill="none" aria-hidden="true">
                     <g stroke="rgba(0,0,0,0.1)" strokeWidth="1.75" strokeDasharray="6 6">
-                      <line
-                        x1="300"
-                        y1="185"
-                        x2="130"
-                        y2="75"
-                        style={{ animation: 'landingDash 12s linear infinite' }}
-                      />
-                      <line
-                        x1="300"
-                        y1="185"
-                        x2="470"
-                        y2="75"
-                        style={{ animation: 'landingDash 14s linear infinite' }}
-                      />
-                      <line
-                        x1="300"
-                        y1="185"
-                        x2="130"
-                        y2="290"
-                        style={{ animation: 'landingDash 11s linear infinite' }}
-                      />
-                      <line
-                        x1="300"
-                        y1="185"
-                        x2="470"
-                        y2="290"
-                        style={{ animation: 'landingDash 13s linear infinite' }}
-                      />
+                      <line x1="300" y1="185" x2="130" y2="75" style={{ animation: 'landingDash 12s linear infinite' }} />
+                      <line x1="300" y1="185" x2="470" y2="75" style={{ animation: 'landingDash 14s linear infinite' }} />
+                      <line x1="300" y1="185" x2="130" y2="290" style={{ animation: 'landingDash 11s linear infinite' }} />
+                      <line x1="300" y1="185" x2="470" y2="290" style={{ animation: 'landingDash 13s linear infinite' }} />
                     </g>
                   </svg>
 
@@ -317,10 +345,7 @@ export default function LandingPage() {
       </section>
 
       {/* Features Grid */}
-      <section
-        aria-label="Core Features"
-        className="mx-auto w-full max-w-7xl px-4 pt-4 pb-20 sm:px-6 lg:px-8"
-      >
+      <section id="features" aria-label="Core Features" className="mx-auto w-full max-w-7xl px-4 pt-4 pb-20 sm:px-6 lg:px-8 scroll-mt-20">
         <div className="mb-10 text-center">
           <p className="font-mono text-xs uppercase tracking-[0.25em] text-gray-400/80">
             Capabilities
@@ -342,9 +367,7 @@ export default function LandingPage() {
                 className="group relative flex flex-col overflow-hidden rounded-2xl border border-gray-200 bg-gray-50 p-6 transition-all duration-300 hover:-translate-y-1.5 hover:border-gray-300/55 hover:bg-gray-100 hover:shadow-[0_12px_40px_rgba(0,0,0,0.1)]"
               >
                 {/* Top visual dark-theme preview panel */}
-                <div
-                  className={`mb-5 rounded-xl border border-gray-200 bg-gray-100 p-3.5`}
-                >
+                <div className={`mb-5 rounded-xl border border-gray-200 bg-gray-100 p-3.5`}>
                   <div className="flex items-center justify-between">
                     <span className="flex h-11 w-11 items-center justify-center rounded-xl border border-gray-300 bg-gray-100 text-gray-500 shadow-[0_0_20px_rgba(0,0,0,0.05)] transition-transform duration-300 group-hover:scale-110">
                       <Icon className="h-5 w-5" aria-hidden="true" />
@@ -378,9 +401,111 @@ export default function LandingPage() {
         </div>
       </section>
 
+      {/* How It Works section with flow diagram */}
+      <section id="how-it-works" className="mx-auto w-full max-w-7xl px-4 py-24 sm:px-6 lg:px-8 scroll-mt-20">
+        <div className="text-center">
+          <p className="font-mono text-xs uppercase tracking-[0.25em] text-gray-400/80">Workflow</p>
+          <h2 className="mt-2 text-3xl font-bold tracking-tight text-gray-900 sm:text-4xl">How It Works</h2>
+          <p className="mx-auto mt-4 max-w-2xl text-lg text-gray-600">Your case, analyzed and processed through our AI-powered pipeline.</p>
+        </div>
+
+        <div className="mt-12 flex flex-col items-stretch lg:flex-row">
+          {WORKFLOW_STEPS.map((step, index) => {
+            const Icon = step.icon;
+            return (
+              <React.Fragment key={step.title}>
+                <article className="flex-1 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm transition-shadow hover:shadow-md">
+                  <div className="flex items-center justify-between">
+                    <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                      <Icon className="h-5 w-5" aria-hidden="true" />
+                    </span>
+                    <span className="font-mono text-sm font-semibold tracking-widest text-slate-400">
+                      {String(index + 1).padStart(2, '0')}
+                    </span>
+                  </div>
+                  <h3 className="mt-5 text-base font-semibold leading-snug text-slate-900">
+                    {step.title}
+                  </h3>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                    {step.description}
+                  </p>
+                </article>
+                {index < WORKFLOW_STEPS.length - 1 && (
+                  <div className="flex h-10 shrink-0 items-center justify-center text-slate-400 lg:h-auto lg:w-10">
+                    <ArrowDown className="h-5 w-5 lg:hidden" aria-hidden="true" />
+                    <ArrowRight className="hidden h-5 w-5 lg:block" aria-hidden="true" />
+                  </div>
+                )}
+              </React.Fragment>
+            );
+          })}
+        </div>
+      </section>
+
       {/* Footer */}
-      <footer className="relative z-10 border-t border-gray-200 bg-gray-50 py-6 text-center backdrop-blur-md">
-        <p className="text-sm text-gray-400">© 2024 Case Lens AI. All rights reserved.</p>
+      <footer id="contact" className="relative z-10 border-t border-slate-800 bg-slate-950 text-slate-300">
+        <div className="mx-auto grid max-w-7xl grid-cols-1 gap-10 px-4 py-14 sm:grid-cols-2 sm:px-6 lg:grid-cols-4 lg:px-8">
+          <div>
+            <div className="flex items-center gap-3 text-white">
+              <BrandMark />
+              <span>
+                <span className="block text-lg font-bold">Case Lens AI</span>
+                <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-slate-400">Legal Intelligence</span>
+              </span>
+            </div>
+            <p className="mt-4 max-w-xs text-sm leading-relaxed text-slate-400">
+              Legal intelligence built to help modernize case analysis, research, and drafting.
+            </p>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-white">Explore</h3>
+            <ul className="mt-4 space-y-3 text-sm">
+              <li><a href="#home" className="transition-colors hover:text-white">Home</a></li>
+              <li><a href="#features" className="transition-colors hover:text-white">Features</a></li>
+              <li><a href="#how-it-works" className="transition-colors hover:text-white">How It Works</a></li>
+            </ul>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-white">Contact</h3>
+            <ul className="mt-4 space-y-4 text-sm">
+              <li className="flex items-center gap-3">
+                <Mail className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                <a href="mailto:nomanniaz13244@gmail.com" className="break-all transition-colors hover:text-white">nomanniaz13244@gmail.com</a>
+              </li>
+              <li className="flex items-center gap-3">
+                <Phone className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                <a href="tel:+923345478375" className="transition-colors hover:text-white">+92 3345478375</a>
+              </li>
+              <li className="flex items-center gap-3">
+                <MapPin className="h-4 w-4 shrink-0 text-slate-400" aria-hidden="true" />
+                <span>Peshawar, Pakistan</span>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h3 className="text-sm font-semibold uppercase tracking-wider text-white">Connect</h3>
+            <ul className="mt-4 space-y-4 text-sm">
+              <li>
+                <a href="https://github.com/nomanniaz13244-bot/case-lens-mern" target="_blank" rel="noreferrer" className="flex items-center gap-3 transition-colors hover:text-white">
+                  <GithubIcon size={16} />
+                  GitHub
+                </a>
+              </li>
+              <li>
+                <a href="https://www.linkedin.com/in/nomanniaz/" target="_blank" rel="noreferrer" className="flex items-center gap-3 transition-colors hover:text-white">
+                  <LinkedinIcon size={16} />
+                  LinkedIn
+                </a>
+              </li>
+            </ul>
+          </div>
+        </div>
+        <div className="border-t border-slate-800 px-4 py-5 text-center text-xs text-slate-500">
+          © 2025 Case Lens AI. All rights reserved.
+        </div>
       </footer>
     </div>
   );

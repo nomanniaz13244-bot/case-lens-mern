@@ -1,7 +1,8 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { Bell, LogOut, Scale, Sparkles } from 'lucide-react';
+import { Bell, LogOut, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import BrandMark from './BrandMark';
 
 export default function Navbar() {
   const { user, isAuthenticated, logout } = useAuth();
@@ -15,9 +16,7 @@ export default function Navbar() {
   return (
     <nav className="h-16 flex-shrink-0 border-b border-gray-200 bg-gray-50 px-4 md:px-7 flex items-center justify-between z-40 backdrop-blur-md">
       <Link to="/dashboard" className="flex items-center gap-3 text-gray-900 group">
-        <span className="flex h-9 w-9 items-center justify-center rounded-xl border border-gray-300 bg-gray-100 text-gray-700 shadow-[0_0_16px_rgba(0,0,0,0.05)] transition-transform group-hover:scale-105">
-          <Scale className="h-4.5 w-4.5" aria-hidden="true" />
-        </span>
+        <span className="transition-transform group-hover:scale-105"><BrandMark /></span>
         <div>
           <span className="block text-sm font-bold tracking-wide text-gray-900">Case Lens AI</span>
           <span className="block font-mono text-[10px] uppercase tracking-[0.18em] text-gray-500">Legal Intelligence</span>

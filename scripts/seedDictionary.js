@@ -13,6 +13,7 @@
 const mongoose = require('mongoose');
 const connectDB = require('../config/db');
 const LegalTerm = require('../models/LegalTerm');
+const Statute = require('../models/Statute');
 
 const LEGAL_TERMS = [
   {
@@ -692,7 +693,29 @@ const seedDictionary = async ({ onlyIfEmpty = false } = {}) => {
   await LegalTerm.deleteMany({});
   const inserted = await LegalTerm.insertMany(LEGAL_TERMS, { ordered: false });
 
-  return { seeded: inserted.length, skipped: false, total: inserted.length };
+  // Seed key Pakistani statutes (PPC & CrPC sections) if not already present
+  const statuteDefaults = [
+    { sectionNumber: '392', actName: 'Pakistan Penal Code', title: 'Punishment for robbery', category: 'Criminal' },
+    { sectionNumber: '397', actName: 'Pakistan Penal Code', title: 'Robbery, or dacoity, on highway', category: 'Criminal' },
+    { sectionNumber: '302', actName: 'Pakistan Penal Code', title: 'Punishment for murder', category: 'Criminal' },
+    { sectionNumber: '324', actName: 'Pakistan Penal Code', title: 'Voluntarily causing hurt by dangerous weapons', category: 'Criminal' },
+    { sectionNumber: '447', actName: 'Pakistan Penal Code', title: 'Criminal trespass', category: 'Criminal' },
+    { sectionNumber: '489-F', actName: 'Pakistan Penal Code', title: 'Breach of secrecy by person receiving governmental service', category: 'Criminal' },
+    { sectionNumber: '497', actName: 'Cr.P.C.', title: 'Bail in non-bailable offences', category: 'Criminal' },
+    { sectionNumber: '379', actName: 'Pakistan Penal Code', title: 'Theft', category: 'Criminal' },
+  ];
+
+  await Statute.deleteMany({ sectionNumber: { $in: statuteDefaults.map((s) => s.sectionNumber) } });
+  const statuteInserted = await Statute.insertMany(statuteDefaults.map((s) => ({
+    sectionNumber: s.sectionNumber,
+    actName: s.actName,
+    title: s.title,
+    sectionText: '',
+    category: s.category,
+    keywords: [],
+  })));
+
+  return { seeded: inserted.length + statuteInserted.length, skipped: false, total: inserted.length + statuteInserted.length };
 };
 
 const runStandalone = async () => {

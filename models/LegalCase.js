@@ -20,6 +20,12 @@ const LegalCaseSchema = new mongoose.Schema(
       trim: true,
     },
 
+    courtType: {
+      type: String,
+      enum: ['Supreme Court', 'High Court', 'District Court', 'Session Court', 'Other'],
+      default: 'Other',
+    },
+
     judgeNames: {
       type: String,
       trim: true,
@@ -38,8 +44,8 @@ const LegalCaseSchema = new mongoose.Schema(
 
     status: {
       type: String,
-      enum: ['Open', 'In Progress', 'Closed'],
-      default: 'Open',
+      enum: ['Active', 'Closed'],
+      default: 'Active',
     },
 
     summary: {
@@ -92,7 +98,7 @@ const LegalCaseSchema = new mongoose.Schema(
       default: '',
     },
 
-    caseLaws: { type: String, trim: true, default: '' },
+    caseLaws: { type: [String], default: [] },
     precedentComparison: { type: String, trim: true, default: '' },
     supportingContradicting: { type: String, trim: true, default: '' },
     opposingArguments: { type: String, trim: true, default: '' },

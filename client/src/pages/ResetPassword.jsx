@@ -1,5 +1,6 @@
-import React, { useState, useParams } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import axios from 'axios';
 
 const ResetPassword = () => {
   const { token } = useParams();
@@ -11,15 +12,15 @@ const ResetPassword = () => {
 
   if (!token) {
     return (
-      <div className="min-h-screen bg-[#050B14] text-slate-100 p-6 flex items-center justify-center">
-        <div className="bg-red-500/20 border border-red-500/50 rounded px-4 py-4 text-center">
-          <h3 className="text-xl font-bold text-red-300">Invalid Link</h3>
-          <p className="mt-2 text-slate-300">
+      <div className="min-h-screen bg-gray-50 text-black p-6 flex items-center justify-center">
+        <div className="bg-white border border-red-200 rounded-2xl px-6 py-6 text-center max-w-md w-full shadow-sm">
+          <h3 className="text-xl font-bold text-red-700">Invalid Link</h3>
+          <p className="mt-2 text-sm text-gray-600">
             Password reset link is invalid or has expired. Please request a new one.
           </p>
-          <a href="/forgot-password" className="mt-4 text-cyan-400 hover:text-cyan-300 transition-colors">
+          <Link to="/forgot-password" className="mt-4 inline-block rounded-lg bg-black px-4 py-2 text-sm font-semibold text-white hover:bg-gray-800">
             Request New Password Reset
-          </a>
+          </Link>
         </div>
       </div>
     );
@@ -37,49 +38,34 @@ const ResetPassword = () => {
     }
 
     try {
-      const response = await fetch(`/api/auth/reset-password/${token}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ password }),
-      });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        setError('');
-        // Navigate to login page after successful reset
-        setTimeout(() => {
-          navigate('/login', { replace: true });
-        }, 1500);
-      } else {
-        setError(data.message || 'Something went wrong');
-        setLoading(false);
-      }
+      await axios.post(`/api/auth/reset-password/${token}`, { newPassword: password, password });
+      setError('');
+      setTimeout(() => {
+        navigate('/login', { replace: true });
+      }, 1500);
     } catch (err) {
-      setError('Network error. Please try again.');
+      setError(err.response?.data?.message || 'Something went wrong');
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#050B14] text-slate-100 p-6 flex items-center justify-center">
-      <div className="bg-[#0A1526] rounded-2xl p-8 w-full max-w-md shadow-lg">
-        <h2 className="text-2xl font-bold text-white mb-4">Reset Password</h2>
-        <p className="text-slate-400 mb-6">
-          Enter a new password below. The link in your email is valid until.
+    <div className="min-h-screen bg-gray-50 text-black p-6 flex items-center justify-center">
+      <div className="bg-white border border-gray-200 rounded-2xl p-8 w-full max-w-md shadow-sm">
+        <h2 className="text-2xl font-bold text-black mb-4">Reset Password</h2>
+        <p className="text-gray-600 mb-6 text-sm">
+          Enter a new password below.
         </p>
 
         {error && (
-          <div className="bg-red-500/20 border border-red-500/50 rounded px-4 py-3 mb-4 text-sm text-red-300">
+          <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 mb-4 text-sm text-red-700">
             {error}
           </div>
         )}
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="password" className="block text-sm font-medium text-slate-300 mb-2">
+            <label htmlFor="password" className="block text-sm font-bold text-gray-700 mb-2">
               New Password
             </label>
             <input
@@ -89,12 +75,12 @@ const ResetPassword = () => {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Minimum 6 characters"
-              className="w-full rounded-2xl border border-slate-700 bg-[#050B14]/90 px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/40 transition-colors"
+              className="w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-3 text-sm text-black placeholder-gray-400 focus:outline-none focus:border-black transition-colors"
             />
           </div>
 
           <div>
-            <label htmlFor="confirmPassword" className="block text-sm font-medium text-slate-300 mb-2">
+            <label htmlFor="confirmPassword" className="block text-sm font-bold text-gray-700 mb-2">
               Confirm Password
             </label>
             <input
@@ -104,14 +90,15 @@ const ResetPassword = () => {
               value={confirmPassword}
               onChange={(e) => setConfirmPassword(e.target.value)}
               placeholder="Confirm new password"
-              className="w-full rounded-2xl border border-slate-700 bg-[#050B14]/90 px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/40 transition-colors"
+              className="w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-3 text-sm text-black placeholder-gray-400 focus:outline-none focus:border-black transition-colors"
             />
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 text-[#050B14] font-medium shadow-[0_0_20px_rgba(6,182,212,0.5)] hover:shadow-[0_0_30px_rgba(6,182,212,0.75)] transition-all disabled:opacity-60 disabled:cursor-not-allowed">
+            className="w-full py-3 px-4 rounded-lg bg-black text-white font-bold hover:bg-gray-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+          >
             {loading ? 'Updating...' : 'Reset Password'}
           </button>
         </form>

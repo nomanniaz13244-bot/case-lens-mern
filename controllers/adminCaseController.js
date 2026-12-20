@@ -1,10 +1,13 @@
 const mongoose = require('mongoose');
 const LegalCase = require('../models/LegalCase');
+const User = require('../models/User');
+const Draft = require('../models/Draft');
 const csv = require('csv-parser');
 const { createWorker } = require('tesseract.js');
 const { PDFParse } = require('pdf-parse');
 const { Readable } = require('stream');
 const { generateAIResponse } = require('../services/aiService');
+const { checkCredits, deductCredits } = require('../services/creditService');
 
 const MAX_IMPORT_ROWS = 5000;
 const REQUIRED_CSV_HEADERS = ['caseTitle', 'courtName', 'summary'];
@@ -193,13 +196,84 @@ const extractDocumentText = async (file) => {
   return file.buffer.toString('utf8');
 };
 
+const normalizeList = (value) => {
+  if (value == null) return [];
+  if (Array.isArray(value)) {
+    return value
+      .map((item) => {
+        if (item && typeof item === 'object') {
+          return item.citation || item.caseTitle || item.title || item.name || JSON.stringify(item);
+        }
+        return String(item).trim();
+      })
+      .map((item) => item.replace(/^[-*\d.]+\s*/, '').trim())
+      .filter((item) => item && item.toLowerCase() !== 'not available');
+  }
+  const asString = String(value).trim();
+  if (!asString || asString.toLowerCase() === 'not available') return [];
+  return asString
+    .split(/\n|;/)
+    .map((item) => item.trim().replace(/^[-*\d.]+\s*/, ''))
+    .filter((item) => item && item.toLowerCase() !== 'not available');
+};
+
+const extractSectionMentions = (text) => {
+  const source = String(text || '');
+  const found = new Set();
+  const patterns = [
+    /\b(?:PPC|P\.P\.C\.?)\s*(?:Section|Sec\.?|S\.|u\/s)?\s*(\d+[A-Z-]*)/gi,
+    /\b(?:Section|Sec\.?|u\/s)\s*(\d+[A-Z-]*(?:\s*(?:\/|,|&|and)\s*\d+[A-Z-]*)*)\s*(?:of\s+)?(?:PPC|P\.P\.C\.?)/gi,
+    /\b(?:Cr\.?P\.?C\.?)\s*(?:Section|Sec\.?|S\.|u\/s)?\s*(\d+[A-Z-]*)/gi,
+    /\bArticle\s+(\d+[A-Z-]*)/gi,
+  ];
+  patterns.forEach((regex, idx) => {
+    let match;
+    while ((match = regex.exec(source)) !== null) {
+      const rawNums = match[1].split(/[\/,&]|and/i).map((s) => s.trim()).filter(Boolean);
+      rawNums.forEach((num) => {
+        if (idx <= 1) found.add(`PPC ${num}`);
+        else if (idx === 2) found.add(`Cr.P.C. ${num}`);
+        else found.add(`Article ${num}`);
+      });
+    }
+  });
+  return Array.from(found);
+};
+
+const extractTitleFromText = (text) => {
+  const source = String(text || '');
+  const lines = source.split('\n').filter((line) => line.trim().length > 0);
+  for (const line of lines.slice(0, 20)) {
+    const trimmed = line.trim();
+    if (trimmed === trimmed.toUpperCase() && trimmed.length > 5 && trimmed.length < 200) {
+      return trimmed;
+    }
+    if (/^(CASE TITLE|FIR| FIRST INFORMATION REPORT|WP|Cr|Cr.No|Crl\.)/i.test(trimmed)) {
+      const match = trimmed.match(/^[A-Za-z\s:]+:\s*(.+)$/i);
+      if (match) return match[1].trim();
+      return trimmed;
+    }
+    if (/^\d+[\.\)]\s+[A-Z]/.test(trimmed)) {
+      return trimmed;
+    }
+  }
+  for (const line of lines.slice(0, 20)) {
+    if (line.trim().length > 10 && line.trim().length < 200 && !line.trim().match(/^\d{1,2}[\.\s]/)) {
+      return line.trim();
+    }
+  }
+  return '';
+};
+
 const parseAnalysisJson = (content) => {
   const fallback = {
     summary: 'Could not analyze the case automatically.',
     facts: 'No facts extracted.',
     legalLaws: [],
+    caseLaws: [],
     legalIssues: [],
     lawsApplied: [],
+    precedentComparison: '',
     citation: '',
     pastCasesKeywords: [],
   };
@@ -222,7 +296,15 @@ const parseAnalysisJson = (content) => {
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
       return fallback;
     }
-    return parsed;
+    return {
+      ...fallback,
+      ...parsed,
+      legalLaws: normalizeList(parsed.legalLaws),
+      caseLaws: normalizeList(parsed.caseLaws),
+      precedentComparison: typeof parsed.precedentComparison === 'string'
+        ? parsed.precedentComparison.trim()
+        : String(parsed.precedentComparison || '').trim(),
+    };
   } catch (error) {
     console.error('Failed to parse AI response JSON. Raw response:', rawResponse);
     console.error('AI JSON parse error:', error.message);
@@ -235,40 +317,60 @@ const parseAnalysisJson = (content) => {
 // @access  Protected
 const createWorkspaceCase = async (req, res) => {
   try {
+    const { caseTitle: bodyCaseTitle, title: bodyTitle, caseText: bodyCaseText, text: bodyText, fullText: bodyFullText } = req.body || {};
+
     // New contract: { caseTitle, caseText } sent separately. `text`/`fullText`
     // remain accepted aliases for older clients.
-    let sourceText = String(
-      req.body?.caseText || req.body?.text || req.body?.fullText || ''
-    ).trim();
+    let sourceText = String(bodyCaseText || bodyText || bodyFullText || '').trim();
     if (req.file) sourceText = (await extractDocumentText(req.file)).trim();
 
-    const caseTitle = String(req.body?.caseTitle || req.body?.title || '').trim();
-    // A workspace case without a title breaks list display/search — required.
-    if (!caseTitle) {
-      return res.status(400).json({ success: false, message: 'Case title is required.' });
-    }
+    const rawTitle = String(bodyCaseTitle || bodyTitle || '').trim();
+    console.log('CREATE CASE INPUT:', { caseTitle: rawTitle, textLen: sourceText?.length });
 
-    if (!sourceText) {
-      return res.status(400).json({ success: false, message: 'Provide legal text or upload a PDF/image file.' });
+    // Auto-extract case title from uploaded document if not provided
+    const caseTitle = rawTitle || String(extractTitleFromText(sourceText) || '').trim();
+    if (!caseTitle || !sourceText) {
+      return res.status(400).json({ success: false, message: 'caseTitle and caseText are required.' });
     }
-    const prompt = `You are a Pakistani legal AI. You MUST output a JSON object with EXACTLY these keys and value types: { summary: String, citation: String, facts: String, legalIssues: String, lawsApplied: String, precedentComparison: String, supportingContradicting: String, opposingArguments: String, strengthsWeaknesses: String }. For "legalIssues" and "lawsApplied", write each item on its own line prefixed with "- ". For "citation", extract the case's legal citation if it appears in the text (e.g. "2024 PECA 20" or "PLD 2024 SC 123") — if none is present, return an empty string "". Return ONLY the raw JSON object — no markdown formatting like \`\`\`json fences, no explanations, and no keys outside this list.
+    const prompt = `You are a Pakistani legal AI. Analyze the case text and output a valid JSON object with EXACTLY these keys:
 {
   "summary": "Brief summary of the case",
+  "citation": "Legal citation if present in text (e.g. 'PLD 2024 SC 123'), else empty string ''",
   "facts": "Detailed facts and timeline of the case",
-  "legalIssues": "- Issue 1\\n- Issue 2",
-  "lawsApplied": "- Law or statute 1\\n- Law or statute 2",
-  "precedentComparison": "How this case compares to similar past cases",
+  "legalIssues": ["Issue 1", "Issue 2"],
+  "legalLaws": ["PPC 392", "PPC 397"],
+  "lawsApplied": ["PPC 392", "PPC 397"],
+  "caseLaws": ["PLD 2020 SC 123 - Relevant precedent summary if applicable"],
+  "precedentComparison": "Short comparison of similar Pakistani cases/precedents if applicable, else empty string ''",
   "supportingContradicting": "Evidence supporting and contradicting the claims",
   "opposingArguments": "What the opposing counsel would argue",
   "strengthsWeaknesses": "Strengths and weaknesses of the current case"
-}`;
+}
+Instructions:
+- "legalLaws": MUST be a JSON array of all applicable statutory sections mentioned or directly implicated in the text (e.g., ["PPC 392", "PPC 397", "Section 497 Cr.P.C."]).
+- "caseLaws": MUST be a JSON array of relevant Pakistani judgments/precedents related to the sections or issues (from the text or established Pakistani jurisprudence). If none are applicable, return [].
+- "precedentComparison": Provide a short comparison of how this case aligns with or differs from similar Pakistani precedents, or "" if not applicable.
+- Return ONLY the raw JSON object — no markdown \`\`\`json fences, no extra text.`;
+    const userId = req.user?._id || req.user?.id;
+    if (userId) {
+      const creditCheck = await checkCredits(userId, 5);
+      if (!creditCheck.success) {
+        return res.status(402).json({
+          success: false,
+          message: creditCheck.message || 'Insufficient credits. Please subscribe to continue.',
+        });
+      }
+    }
+
     let aiResponse = '';
+    let aiSucceeded = false;
     try {
       aiResponse = await generateAIResponse(
         prompt,
         sourceText.slice(0, 12000),
         { temperature: 0.1, maxTokens: 2800, json: true }
       );
+      aiSucceeded = Boolean(aiResponse);
     } catch (aiError) {
       console.error('AI analysis failed, using fallback defaults:', aiError?.message || aiError);
     }
@@ -288,31 +390,23 @@ const createWorkspaceCase = async (req, res) => {
 
     const summary = readString('summary', sourceText.slice(0, 500) || 'Summary not available.');
     const facts = readString('facts', sourceText.slice(0, 1000) || 'No facts extracted.');
-    const caseLaws = readString('caseLaws');
-    const precedentComparison = readString('precedentComparison');
     const supportingContradicting = readString('supportingContradicting');
     const opposingArguments = readString('opposingArguments');
     const strengthsWeaknesses = readString('strengthsWeaknesses');
-    // legalIssues / lawsApplied saved as arrays (schema contract), parsed from
-    // the lines the AI produced — or the literal string if it ignored the format.
-    const normalizeList = (value) => {
-      if (value == null) return [];
-      const asString = Array.isArray(value)
-        ? value.map((item) => String(item).trim()).filter(Boolean).join('\n')
-        : String(value).trim();
-      if (!asString) return [];
-      return asString.split(/\n|;/)
-        .map((item) => item.trim().replace(/^[-*\d.]+\s*/, ''))
-        .filter(Boolean);
-    };
+
     const legalIssues = normalizeList(parsedData.legalIssues);
-    const lawsApplied = normalizeList(parsedData.lawsApplied);
-    const legalLaws = lawsApplied.length
-      ? lawsApplied
-      : (caseLaws && caseLaws !== 'Not available'
-          ? caseLaws.split(/[;\n]/).map((item) => item.trim()).filter(Boolean)
-          : []);
-    const citations = caseLaws;
+    const extractedSections = extractSectionMentions(sourceText);
+    const aiLegalLaws = normalizeList(parsedData.legalLaws);
+    const aiLawsApplied = normalizeList(parsedData.lawsApplied);
+    const mergedLaws = Array.from(new Set([...aiLegalLaws, ...aiLawsApplied, ...extractedSections]));
+    const legalLaws = mergedLaws.length ? mergedLaws : [];
+    const lawsApplied = legalLaws;
+    const caseLaws = Array.isArray(parsedData.caseLaws)
+      ? parsedData.caseLaws
+      : normalizeList(parsedData.caseLaws);
+    const rawPrecedent = String(parsedData.precedentComparison || '').trim();
+    const precedentComparison = rawPrecedent.toLowerCase() === 'not available' ? '' : rawPrecedent;
+    const citations = caseLaws.join('; ');
     // Citation: only a user-provided citation or one the AI extracted from the
     // case text. Never a fallback string — an empty string is valid now that
     // the unique index on citation is dropped.
@@ -337,8 +431,6 @@ const dbReady = mongoose.connection.readyState === 1;
     if (dbReady && keywordConditions.length) {
       try {
         similarCases = await LegalCase.find({ createdBy: null, $or: keywordConditions })
-    const similarCases = keywordConditions.length
-      ? await LegalCase.find({ createdBy: null, $or: keywordConditions })
           .select('caseTitle citation courtName summary verdict')
           .limit(3)
           .lean();
@@ -357,11 +449,15 @@ const dbReady = mongoose.connection.readyState === 1;
 
     const rawUserId = req.user?.id || req.user?._id;
     const ownerObjectId = mongoose.isValidObjectId(rawUserId) ? rawUserId : undefined;
+    const VALID_COURT_TYPES = ['Supreme Court', 'High Court', 'District Court', 'Session Court', 'Other'];
+    const rawCourtType = String(req.body?.courtType || '').trim();
+    const courtType = VALID_COURT_TYPES.includes(rawCourtType) ? rawCourtType : 'Other';
 
     const casePayload = {
       caseTitle: caseTitle || 'Untitled Case',
       citation,
       courtName: String(req.body?.courtName || '').trim() || 'Pakistan',
+      courtType,
       caseType: String(req.body?.caseType || '').trim() || 'AI Workspace',
       summary: summary || sourceText.slice(0, 500) || 'Summary not available.',
       fullText: sourceText,
@@ -370,18 +466,20 @@ const dbReady = mongoose.connection.readyState === 1;
       keyFacts,
       timeline,
       citations,
-      caseLaws,
-      precedentComparison,
+      caseLaws: caseLaws || [],
+      precedentComparison: precedentComparison || '',
       supportingContradicting,
       opposingArguments,
       strengthsWeaknesses,
       legalIssues,
-      legalLaws,
-      lawsApplied,
+      legalLaws: legalLaws || [],
+      lawsApplied: lawsApplied || [],
       pastCases,
       createdBy: ownerObjectId,
       userId: ownerObjectId,
     };
+
+    console.log('Saved fields:', { legalLaws, caseLaws, precedentComparison });
 
     let newCase;
     if (dbReady) {
@@ -400,15 +498,30 @@ const dbReady = mongoose.connection.readyState === 1;
       }
     }
 
+    let updatedCredits;
+    if (userId && aiSucceeded) {
+      const deduction = await deductCredits(userId, 5);
+      if (deduction.success) {
+        updatedCredits = deduction.newCredits;
+      }
+    }
+
+    const caseObj = newCase?.toObject ? newCase.toObject() : newCase;
     return res.status(201).json({
       success: true,
       message: 'Workspace case created successfully.',
       caseId: newCase._id,
-      data: newCase,
+      credits: updatedCredits,
+      data: {
+        ...caseObj,
+        _id: newCase._id,
+        caseTitle: newCase.caseTitle,
+        credits: updatedCredits,
+      },
     });
   } catch (error) {
-    console.error('createWorkspaceCase error:', error);
-    return res.status(500).json({ success: false, message: error.message || 'Server error while creating workspace case.' });
+    console.error('CREATE CASE ERROR:', error.stack || error.message);
+    return res.status(500).json({ success: false, message: error.message || 'Failed to create case.' });
   }
 };
 
@@ -419,16 +532,32 @@ const createCaseWithAIAnalysis = createWorkspaceCase;
 // @access  Protected
 const getCaseById = async (req, res) => {
   try {
-console.log("Fetching case:", req.params.caseId);
     let legalCase = null;
+    const requesterId = req.user?._id || req.user?.id;
+    const isAdmin = req.user?.role === 'admin';
+
     if (mongoose.connection.readyState === 1) {
-      legalCase = await LegalCase.findOne({
-        _id: req.params.caseId,
-        $or: [{ createdBy: null }, { createdBy: req.user._id }],
-      }).lean();
+      if (!mongoose.isValidObjectId(req.params.caseId)) {
+        return res.status(400).json({ success: false, message: 'Invalid case ID.' });
+      }
+      const query = isAdmin
+        ? { _id: req.params.caseId }
+        : {
+            _id: req.params.caseId,
+            $or: [
+              { createdBy: null },
+              { createdBy: requesterId },
+              { userId: requesterId },
+            ],
+          };
+      legalCase = await LegalCase.findOne(query).lean();
     } else if (global.memoryDB && Array.isArray(global.memoryDB.cases)) {
       legalCase = global.memoryDB.cases.find(
-        (c) => String(c._id) === String(req.params.caseId) && (c.createdBy === null || c.createdBy === req.user._id)
+        (c) =>
+          String(c._id) === String(req.params.caseId) &&
+          (isAdmin ||
+            c.createdBy == null ||
+            String(c.createdBy || c.userId || '') === String(requesterId))
       ) || null;
     }
     if (!legalCase) {
@@ -486,10 +615,15 @@ const getUserCases = async (req, res) => {
       .sort({ createdAt: -1 })
       .lean();
 
+    const normalizedCases = cases.map((c) => ({
+      ...c,
+      courtType: c.courtType || 'Other',
+    }));
+
     return res.status(200).json({
       success: true,
-      count: cases.length,
-      data: cases,
+      count: normalizedCases.length,
+      data: normalizedCases,
     });
   } catch (error) {
     console.error('getUserCases error:', error);
@@ -549,6 +683,44 @@ const deleteUserCase = async (req, res) => {
   } catch (error) {
     console.error('Delete case error:', error?.message || String(error));
     return res.status(500).json({ success: false, message: error?.message || 'Server error while deleting the case.' });
+  }
+};
+
+// @desc    Update case status
+// @route   PATCH /api/workspace/case/:caseId/status
+// @access Protected
+const updateCaseStatus = async (req, res) => {
+  try {
+    const caseId = req.params.caseId;
+    const { status } = req.body;
+
+    if (!caseId) {
+      return res.status(400).json({ success: false, message: 'Case id is required.' });
+    }
+    if (!status) {
+      return res.status(400).json({ success: false, message: 'Status is required.' });
+    }
+
+    const validStatuses = ['Active', 'Closed'];
+    const upperStatus = String(status).trim().charAt(0).toUpperCase() + String(status).trim().slice(1).toLowerCase();
+    if (!validStatuses.includes(upperStatus)) {
+      return res.status(400).json({ success: false, message: `Invalid status. Must be one of: ${validStatuses.join(', ')}.` });
+    }
+
+    const legalCase = await LegalCase.findOneAndUpdate(
+      { _id: caseId, userId: req.user?.id || req.user?._id },
+      { status: upperStatus },
+      { new: true }
+    ).select('status');
+
+    if (!legalCase) {
+      return res.status(404).json({ success: false, message: 'Case not found.' });
+    }
+
+    return res.status(200).json({ success: true, message: 'Case status updated.', data: legalCase });
+  } catch (error) {
+    console.error('Update case status error:', error?.message || String(error));
+    return res.status(500).json({ success: false, message: error?.message || 'Server error while updating case status.' });
   }
 };
 
@@ -657,18 +829,18 @@ const uploadDocument = async (req, res) => {
     // Extract text from PDF if applicable
     if (mimeType === 'application/pdf' || req.file.originalname.toLowerCase().endsWith('.pdf')) {
       const pdfBuffer = req.file.buffer;
+      let parser = null;
       try {
-        const pdfData = await PDFParse(pdfBuffer);
-        extractedText = pdfData.text || '';
-        // Trim and limit length to avoid overwhelming the AI
-        extractedText = extractedText.substring(0, 12000);
-        console.log("Extracted Text Length:", pdfData.text.length);
-        if (extractedText.length === 0) {
-          console.log("Warning: No extractable text found in PDF (scanned document?)");
-        }
+        parser = new PDFParse({ data: pdfBuffer });
+        const pdfData = await parser.getText();
+        extractedText = (pdfData.text || '').substring(0, 12000);
       } catch (pdfError) {
         console.error('PDF text extraction error:', pdfError?.message || pdfError);
         extractedText = '';
+      } finally {
+        if (parser && typeof parser.destroy === 'function') {
+          await parser.destroy().catch(() => {});
+        }
       }
     } else if (mimeType === 'text/plain') {
       // For plain text files, the buffer is the text
@@ -706,9 +878,31 @@ const uploadDocument = async (req, res) => {
 // @access  Admin (protected + role check)
 const getAdminStats = async (req, res) => {
   try {
-    const totalUsers = await User.countDocuments();
-    const totalCases = await LegalCase.countDocuments();
-    const totalDrafts = await Draft.countDocuments();
+    if (mongoose.connection.readyState !== 1) {
+      return res.status(200).json({
+        success: true,
+        data: {
+          totalUsers: 0,
+          totalCases: Array.isArray(global.memoryDB?.cases) ? global.memoryDB.cases.length : 0,
+          totalDrafts: 0,
+        },
+      });
+    }
+
+    const safeCount = async (Model) => {
+      try {
+        return Model ? await Model.countDocuments() : 0;
+      } catch (err) {
+        console.warn('Admin stats count warning:', err?.message || err);
+        return 0;
+      }
+    };
+
+    const [totalUsers, totalCases, totalDrafts] = await Promise.all([
+      safeCount(User),
+      safeCount(LegalCase),
+      safeCount(Draft),
+    ]);
 
     return res.status(200).json({
       success: true,
@@ -732,7 +926,7 @@ const getAdminStats = async (req, res) => {
 // @access  Admin (protected + role check)
 const getAllUsers = async (req, res) => {
   try {
-    const users = await User.find({}).select('id name email role');
+    const users = await User.find({}).select('fullName email role approvalStatus isActive credits createdAt').sort({ createdAt: -1 }).lean();
     return res.status(200).json({
       success: true,
       count: users.length,
@@ -760,4 +954,5 @@ module.exports = {
   getMyCases,
   getCaseById,
   deleteUserCase,
+  updateCaseStatus,
 };

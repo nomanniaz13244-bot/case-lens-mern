@@ -3,6 +3,16 @@ const LegalCase = require('../models/LegalCase');
 const ChatSession = require('../models/ChatSession');
 // const { MAX_MESSAGES_PER_SESSION } = require('./chatSessionController');
 const { generateAIResponse } = require('../services/aiService');
+const { checkCredits, deductCredits } = require('../services/creditService');
+
+const CREDIT_COSTS = {
+  chat: 1,
+  caseAnalysis: 5,
+  drafting: 3,
+  summary: 2,
+  explain: 1,
+  dictionaryAI: 1,
+};
 
 // ─── In-Memory Case Store (fallback when MongoDB is unavailable) ────────────
 let inMemoryCases = [];
@@ -118,13 +128,41 @@ const chatWithAI = async (req, res) => {
       });
     }
 
-    // ── 1. Search MongoDB using case-insensitive Regex ───────────────────────
+    const userId = req.user?._id || req.user?.id;
+    if (userId) {
+      const creditCheck = await checkCredits(userId, CREDIT_COSTS.chat);
+      if (!creditCheck.success) {
+        return res.status(402).json({
+          success: false,
+          message: creditCheck.message || 'Insufficient credits. Please subscribe to continue.',
+        });
+      }
+    }
+
+    // ── 1. Search MongoDB using keywords & case-insensitive Regex ────────────
+    const stopWords = new Set(['what', 'when', 'where', 'which', 'with', 'from', 'that', 'this', 'have', 'does', 'under', 'about', 'into', 'your', 'please', 'explain', 'define', 'how']);
+    const effectiveKeywords = message
+      .toLowerCase()
+      .split(/\s+/)
+      .map((w) => w.replace(/[^\w.-]/g, ''))
+      .filter((w) => w.length >= 3 && !stopWords.has(w))
+      .slice(0, 8);
+
     const searchRegex = new RegExp(escapeRegex(message), 'i');
     const isDbConnected = Boolean(global.dbConnected || mongoose.connection.readyState === 1);
     let relevantCases = [];
 
     if (isDbConnected) {
       try {
+        const keywordRegexes = (effectiveKeywords.length ? effectiveKeywords : [message]).flatMap((keyword) => {
+          const pattern = { $regex: escapeRegex(keyword), $options: 'i' };
+          return [
+            { caseTitle: pattern },
+            { summary: pattern },
+            { facts: pattern },
+            { legalLaws: pattern },
+          ];
+        });
         relevantCases = await LegalCase.find({
           createdBy: null,
           $or: [
@@ -132,8 +170,8 @@ const chatWithAI = async (req, res) => {
             { summary: searchRegex },
             { facts: searchRegex },
             { legalLaws: searchRegex },
+            ...keywordRegexes,
           ],
-          $text: { $search: effectiveKeywords.join(' ') }
         })
           .limit(5)
           .lean();
@@ -146,32 +184,48 @@ const chatWithAI = async (req, res) => {
     // ── 2. Fall back to inMemoryCases if MongoDB returned nothing ─────────────
     if (relevantCases.length === 0) {
       relevantCases = searchCasesInMemory(message);
-      if (relevantCases.length === 0) {
-        const regexConditions = effectiveKeywords.flatMap((keyword) => {
-          const pattern = { $regex: escapeRegex(keyword), $options: 'i' };
-          return [
-            { caseTitle: pattern },
-            { summary: pattern },
-            { facts: pattern },
-            { legalLaws: pattern },
-          ];
-        });
-        if (regexConditions.length > 0) {
-          relevantCases = await LegalCase.find({ createdBy: null, $or: regexConditions })
-            .limit(3)
-            .select('caseTitle citation courtName summary keywords -_id');
-        }
-      }
     }
 
     console.log('Found Cases:', relevantCases.length);
+
+    const persistChatSession = async (answerText, cited = []) => {
+      if (!isDbConnected || !userId) return req.body?.sessionId || null;
+      try {
+        let session = null;
+        if (req.body?.sessionId && mongoose.isValidObjectId(req.body.sessionId)) {
+          session = await ChatSession.findOne({ _id: req.body.sessionId, userId });
+        }
+        if (!session) {
+          session = await ChatSession.create({
+            userId,
+            title: message.slice(0, 80) || 'New Chat',
+            messages: [],
+          });
+        } else if (!session.title || session.title === 'New Chat') {
+          session.title = message.slice(0, 80);
+        }
+        session.messages.push({ role: 'user', text: message, createdAt: new Date() });
+        session.messages.push({
+          role: 'assistant',
+          text: answerText,
+          citedCases: Array.isArray(cited) ? cited : [],
+          createdAt: new Date(),
+        });
+        await session.save();
+        return session._id;
+      } catch (sessionError) {
+        console.error('Persist chat session error:', sessionError?.message || String(sessionError));
+        return req.body?.sessionId || null;
+      }
+    };
 
     // ── 3A. No cases found: answer using general Pakistani law with disclaimer
     if (relevantCases.length === 0) {
       const generalPrompt =
         'You are a Pakistani legal AI assistant. No matching cases were found in the local database for the user\'s query. ' +
-        'Answer the user\'s question using your general knowledge of Pakistani law. ' +
-        'You MUST begin your response with this exact disclaimer: "' + NO_CASES_DISCLAIMER + '"';
+        'Answer the user\'s question using your general knowledge of Pakistani law. If the question is not about law, politely refuse and explain you only assist with Pakistani legal matters. ' +
+        'You MUST begin your response with this exact disclaimer: "' + NO_CASES_DISCLAIMER + '" ' +
+        'Always format responses with Markdown. Use headings for sections, bullet points for lists, bold for key terms. Keep responses structured and concise.';
 
       let answer = await generateAIResponse(
         generalPrompt,
@@ -183,12 +237,19 @@ const chatWithAI = async (req, res) => {
         answer = NO_CASES_DISCLAIMER + '\n\n' + answer;
       }
 
+      const deduction = userId ? await deductCredits(userId, CREDIT_COSTS.chat) : null;
+      const updatedCredits = deduction?.success ? deduction.newCredits : undefined;
+      const sessionId = await persistChatSession(answer, []);
+
       return res.status(200).json({
         success: true,
+        credits: updatedCredits,
         data: {
+          sessionId,
           question: message,
           answer,
           citedCases: [],
+          credits: updatedCredits,
         },
       });
     }
@@ -232,7 +293,8 @@ const chatWithAI = async (req, res) => {
     const caseOnlyPrompt =
       'You are a legal AI assistant. You MUST answer the user\'s question using ONLY the cases provided in the Context below. ' +
       'Do NOT use your general knowledge or any external case law. Only cite the cases provided in the context. ' +
-      'Summarize the relevant points from these cases and reference them by their [number] or citation.';
+      'Summarize the relevant points from these cases and reference them by their [number] or citation. ' +
+      'Always format responses with Markdown. Use headings for sections, bullet points for lists, bold for key terms. Keep responses structured and concise.';
 
     const answer = await generateAIResponse(
       caseOnlyPrompt,
@@ -244,12 +306,19 @@ const chatWithAI = async (req, res) => {
     const refused = answer.toLowerCase().includes('could not find any relevant cases');
     const refusedCitedCases = refused ? [] : citedCases;
 
+    const deduction = userId ? await deductCredits(userId, CREDIT_COSTS.chat) : null;
+    const updatedCredits = deduction?.success ? deduction.newCredits : undefined;
+    const sessionId = await persistChatSession(answer, refusedCitedCases);
+
     return res.status(200).json({
       success: true,
+      credits: updatedCredits,
       data: {
+        sessionId,
         question: message,
         answer,
         citedCases: refusedCitedCases,
+        credits: updatedCredits,
       },
     });
   } catch (error) {
@@ -259,8 +328,94 @@ const chatWithAI = async (req, res) => {
       message: error?.message || 'Server error while processing the AI request.',
     });
   }
-};
-
+  
+  // ── Legal Term Query Handling (e.g. "murder?", "bail?", "habeas corpus?") ────
+  const legalTermPatterns = [
+    /^murder\??$/i,
+    /^bail\??$/i,
+    /^habeas corpus\??$/i,
+    /^custody\??$/i,
+    /^sentence\??$/i,
+    /^ bail\s/i,
+    /^ what is /i,
+  ];
+  const isLegalTermQuery =
+    legalTermPatterns.some((pat) => pat.test(message)) ||
+    /^\w+\?$/.test(message) &&
+    message.trim().split(' ').length <= 2;
+  
+  if (isLegalTermQuery) {
+    // Extract the key term (first word before ? or spaces)
+    const term = message.replace(/[\?\s].*/, '').trim();
+  
+    // --- Step 1: Run 3 parallel searches: Statute + LegalTerm + LegalCase ---
+    const [statutes, terms, cases] = await Promise.all([
+      Statute.find({
+        $or: [
+          { sectionNumber: new RegExp('^' + term + '$', 'i') },
+          { actName: new RegExp('^' + term + '$', 'i') },
+          { title: new RegExp('^' + term + '$', 'i') },
+          { sectionText: new RegExp(term, 'i') },
+          { keywords: new RegExp(term, 'i') },
+        ],
+      }).limit(5).lean(),
+      mongoose.models.LegalTerm ?
+        LegalTerm.find({
+          $or: [
+            { term: new RegExp('^' + term + '$', 'i') },
+            { englishDefinition: new RegExp(term, 'i') },
+          ],
+        }).limit(3).lean()
+      : [],
+      LegalCase.find({
+        $or: [
+          { caseTitle: new RegExp(term, 'i') },
+          { summary: new RegExp(term, 'i') },
+          { facts: new RegExp(term, 'i') },
+          { legalLaws: new RegExp(term, 'i') },
+        ],
+      }).limit(3).lean(),
+    ]);
+  
+    console.log('Statutes for query:', statutes.length, 'Terms:', terms.length, 'Cases:', cases.length);
+  
+    // --- Build context string combining all three (label each section) ---
+    const statuteContext = statutes.length > 0
+      ? 'STATUTES:\n' + statutes.slice(0, 3).map(s => 'Section: ' + (s.sectionNumber || '—') + ' | ' + (s.actName || s.title || '—') + ' | Preview: ' + String(s.sectionText || s.title || '').substring(0, 150) + (String(s.sectionText || s.title || '').length > 150 ? '…' : '')).join('\n') : 'STATUTES: No statutes found.';
+  
+    const termContext = terms.length > 0
+      ? 'LEGAL TERMS:\n' + terms.map(t => 'Term: ' + (t.term || '—') + ' | Definition: ' + (t.englishDefinition || '').substring(0, 100) + (String(t.englishDefinition || '').length > 100 ? '…' : '')).join('\n') : 'LEGAL TERMS: No legal terms found.';
+  
+    const caseContext = cases.length > 0
+      ? 'CASE LAW:\n' + cases.map(c => formatCaseCitation(c)).join('\n | ') : 'CASE LAW: No cases found.';
+  
+    const combinedContext = [statuteContext, termContext, caseContext].filter(Boolean).join('\n\n');
+  
+    // --- Step 2: System prompt with definition-first order ---
+    const systemPrompt =
+      'For any legal term/concept query (murder, bail, theft, etc.), respond in this order:\n\n' +
+      '1. **Legal Definition** — 2-4 lines using STATUTES/LEGAL TERMS context, citing the exact section (e.g., "Murder (Qatl-e-Amd) is defined under Section 300 PPC as Qatl-e-Amd, the intentional killing of another human being."). If definition not in context, say "Definition not available in repository" — do not invent.\n\n' +
+      '2. **Applicable Sections** — bullet list (PPC 300, 302, CrPC 497 if bail). If none in context, say "No specific sections found in repository."\n\n' +
+      '3. **Punishment** — e.g., "Death or life imprisonment under Section 302 PPC". Keep to 2-3 lines. If not in context, say "Punishment details not available in repository."\n\n' +
+      '4. **Relevant Case Law** — up to 3 cases from CASE LAW context with citation, court, year and verdict. If a citation is not available in repository, write "Citation: not available in repository". Do NOT use internal IDs like PAK-0340 as citations. Use the case context provided.\n\n' +
+      'CONTEXT PROVIDED BELOW:\n' + combinedContext + '\n\n' +
+      'INSTRUCTION: Follow the exact order 1)-4) above. Do not skip any section. Do not return raw markdown symbols like ** or ### as plain text — render them as headings/bullets';
+  
+    // --- Step 3: Generate AI response with context ---
+    const answer = await generateAIResponse(systemPrompt, combinedContext, {
+      userPrompt: message,
+      temperature: 0.2,
+      maxTokens: 1000,
+    });
+  
+    return res.status(200).json({
+      success: true,
+      data: { question: message, answer, citedCases: cases },
+    });
+  }
+  
+}
+;
 // DEFAULT CASE CHAT WELCOME
 const DEFAULT_CASE_CHAT_WELCOME = [
   { role: 'ai', text: 'Hello! I have analyzed this case. What would you like to know?' },

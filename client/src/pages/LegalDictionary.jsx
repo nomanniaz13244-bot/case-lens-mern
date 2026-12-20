@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
+import { useAuth } from '../context/AuthContext';
 import {
   AlertCircle,
   ArrowRight,
@@ -299,12 +300,13 @@ function DetailPanel({ term, favourite, onClose, onToggleFavourite, onRelated })
 // ─── Page ─────────────────────────────────────────────────────────────────────
 
 export default function LegalDictionary() {
+  const { refreshUser } = useAuth();
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState('');
   const [searchNonce, setSearchNonce] = useState(0);
 
   const [terms, setTerms] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   // The filters that produced the results currently on screen. Keeps the result
   // label in sync with the cards during the 300ms debounce window.
@@ -331,6 +333,22 @@ export default function LegalDictionary() {
       /* storage may be unavailable in private mode — bookmarks still work in memory */
     }
   }, [favourites]);
+
+  // Fetch popular terms on mount, then clear loading so there's no endless "Searching…"
+  useEffect(() => {
+    async function fetchPopular() {
+      try {
+        const r = await axios.get('/api/dictionary/search?query=Murder', { timeout: 10000 });
+        const data = Array.isArray(r.data?.data) ? r.data.data : [];
+        setTerms(data);
+      } catch {
+        setTerms([]);
+      } finally {
+        setLoading(false);
+      }
+    }
+    fetchPopular();
+  }, []);
 
   const fetchTerms = useCallback(async ({ searchQuery, searchCategory, signal }) => {
     setLoading(true);
@@ -487,6 +505,7 @@ export default function LegalDictionary() {
         relatedTerms: generated.relatedTerms || [],
         aiGenerated: true,
       });
+      if (refreshUser) refreshUser();
     } catch (requestError) {
       const status = requestError.response?.status;
       const serverMessage = requestError.response?.data?.message;

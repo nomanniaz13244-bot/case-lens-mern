@@ -1,4 +1,5 @@
 const LegalCase = require('../models/LegalCase');
+const { checkCredits, deductCredits } = require('../services/creditService');
 
 const escapeRegex = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -195,4 +196,130 @@ const getSimilarCases = async (req, res) => {
   }
 };
 
-module.exports = { searchCaseLaws, getSimilarCases };
+// ─── POST /api/case-laws/summarize ───────────────────────────────────────────
+// @desc   Generate AI summary of a case by caseId
+// @access Private (JWT)
+const summarizeCase = async (req, res) => {
+  try {
+    const caseId = req.params.caseId;
+    const userId = req.user?._id || req.user?.id;
+
+    if (!caseId) {
+      return res.status(400).json({ success: false, message: 'caseId parameter is required.' });
+    }
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Unauthorized.' });
+    }
+
+    const legalCase = await LegalCase.findById(caseId);
+    if (!legalCase) return res.status(404).json({ success: false, message: 'Case not found.' });
+
+    // Use case fullText or fallback to summary + facts
+    const sourceText = legalCase.fullText || `${legalCase.caseTitle}\n${legalCase.summary}\n${legalCase.facts || ''}`.trim();
+    if (!sourceText) {
+      return res.status(400).json({ success: false, message: 'No case text available for summary.' });
+    }
+
+    // Cap text length for AI
+    const cappedText = sourceText.replace(/\s+/g, ' ').trim().slice(0, 12000);
+
+    const systemPrompt =
+      'You are a Pakistani legal analyst. Provide a concise summary of the case in 3-4 paragraphs. Highlight the key facts, the legal issue, the court\'s reasoning, and the outcome. Use professional Pakistani legal tone.';
+
+    const creditCheck = await checkCredits(userId, 2);
+    if (!creditCheck.success) {
+      return res.status(402).json({
+        success: false,
+        message: creditCheck.message || 'Insufficient credits. Please subscribe to continue.',
+      });
+    }
+
+    const summary = await generateAIResponse(
+      systemPrompt,
+      cappedText,
+      { userPrompt: 'Summarize this case', temperature: 0.3, maxTokens: 800 }
+    );
+
+    const deduction = await deductCredits(userId, 2);
+
+    return res.status(200).json({
+      success: true,
+      credits: deduction?.newCredits,
+      data: { summary, credits: deduction?.newCredits },
+    });
+  } catch (error) {
+    console.error('Summarize case error:', error?.message || String(error));
+    return res.status(500).json({ success: false, message: 'Unable to generate summary.' });
+  }
+};
+
+// ─── POST /api/case-laws/extract-principles ──────────────────────────────────
+// @desc   Extract legal principles from a case by caseId
+// @access Private (JWT)
+const extractPrinciplesCase = async (req, res) => {
+  try {
+    const caseId = req.params.caseId;
+    const userId = req.user?._id || req.user?.id;
+
+    if (!caseId) {
+      return res.status(400).json({ success: false, message: 'caseId parameter is required.' });
+    }
+    if (!userId) {
+      return res.status(401).json({ success: false, message: 'Unauthorized.' });
+    }
+
+    const legalCase = await LegalCase.findById(caseId);
+    if (!legalCase) return res.status(404).json({ success: false, message: 'Case not found.' });
+
+    const sourceText = legalCase.fullText || `${legalCase.caseTitle}\n${legalCase.summary}\n${legalCase.facts || ''}`.trim();
+    if (!sourceText) {
+      return res.status(400).json({ success: false, message: 'No case text available for principles extraction.' });
+    }
+
+    // Cap text length
+    const cappedText = sourceText.replace(/\s+/g, ' ').trim().slice(0, 12000);
+
+    const systemPrompt =
+      'You are a Pakistani legal analyst. Extract 5-7 key legal principles from this case text. Each principle should be a concise statement. Focus on: applicable laws/sections, legal reasoning, and the court\'s holding. Use professional Pakistani legal tone. Return as a JSON array of strings, e.g., ["Principle 1: ...", "Principle 2: ..."]. No markdown, no explanations.';
+
+    const creditCheck = await checkCredits(userId, 1);
+    if (!creditCheck.success) {
+      return res.status(402).json({
+        success: false,
+        message: creditCheck.message || 'Insufficient credits. Please subscribe to continue.',
+      });
+    }
+
+    const principlesResp = await generateAIResponse(
+      systemPrompt,
+      cappedText,
+      { userPrompt: 'Extract legal principles', temperature: 0.2, maxTokens: 800 }
+    );
+
+    const deduction = await deductCredits(userId, 1);
+
+    let principles = [];
+    try {
+      principles = JSON.parse(String(principlesResp || '[]'));
+      if (!Array.isArray(principles)) principles = [String(principlesResp || '')];
+    } catch {
+      // Fallback: split by sentences and take first 7
+      principles = String(principlesResp || '')
+        .split('.')
+        .filter((s) => s.trim().length > 10)
+        .slice(0, 7)
+        .map((s) => s.trim() + '.');
+    }
+
+    return res.status(200).json({
+      success: true,
+      credits: deduction?.newCredits,
+      data: { principles, credits: deduction?.newCredits },
+    });
+  } catch (error) {
+    console.error('Extract principles case error:', error?.message || String(error));
+    return res.status(500).json({ success: false, message: 'Unable to extract principles.' });
+  }
+};
+
+module.exports = { searchCaseLaws, getSimilarCases, summarizeCase, extractPrinciplesCase };

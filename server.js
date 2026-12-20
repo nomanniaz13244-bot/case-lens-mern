@@ -1,6 +1,15 @@
+const mongoose = require('mongoose');
 const dotenv = require('dotenv');
-dotenv.config();
+dotenv.config({ path: require('path').resolve(__dirname, '.env') });
+
+// ─── JWT Secret Validation ──────────────────────────────────────────────────
+if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
+  console.warn('WEAK JWT_SECRET: Please set a strong JWT_SECRET >= 32 characters in .env');
+}
+
+console.log('STRIPE_SECRET_KEY loaded:', !!process.env.STRIPE_SECRET_KEY, 'prefix:', process.env.STRIPE_SECRET_KEY?.substring(0, 7) || 'none');
 const express = require('express');
+const path = require('path');
 const cors = require('cors');
 
 // Route imports
@@ -16,6 +25,28 @@ const caseRoutes = require('./routes/caseRoutes');
 const searchRoutes = require('./routes/searchRoutes');
 const workspaceRoutes = require('./routes/workspaceRoutes');
 const adminRoutes = require('./routes/adminRoutes');
+const subscriptionRoutes = require('./routes/subscriptionRoutes');
+
+// ─── Rate Limiting ─────────────────────────────────────────────────────────
+const rateLimit = require('express-rate-limit');
+
+// Auth routes: max 10 requests per 15 minutes per IP
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, // 15 minutes
+  max: 10,
+  message: { success: false, message: 'Too many requests. Please try again later.' },
+  standardHeaders: true, // Return rate limit info in `RateLimit-*` headers
+  legacyHeaders: false, // Disable the x-rate-limit-header header
+});
+
+// Subscription routes: max 30 requests per 15 minutes per IP (optional)
+const subscriptionLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  message: { success: false, message: 'Too many requests. Please try again later.' },
+  standardHeaders: true,
+  legacyHeaders: false,
+});
 
 // ─── In-Memory Database Fallback ──────────────────────────────────────────
 // Use this when MongoDB Atlas connection fails due to network issues.
@@ -131,28 +162,20 @@ const stopDB = async () => {
   console.log('In-memory database cleared.');
 };
 
-// ─── Seed Legal Dictionary ─────────────────────────────────────────────────
-const seedDictionary = require('./scripts/seedDictionary');
-
-// Connect to MongoDB and make sure the Legal Dictionary is populated.
-connectDB()
-  .then(() => seedDictionary({ onlyIfEmpty: true }))
-  .then((result) => {
-    if (result?.seeded) {
-      console.log(`dY"s Legal Dictionary auto-seeded with ${result.seeded} terms.`);
-    }
-  })
-  .catch((error) => {
-    console.error(`MONGO_URI,? Legal Dictionary auto-seed skipped: ${error.message}`);
-  });
+// ─── Seed Legal Dictionary & Subscription Packages ─────────────────────────
+const { seedDictionary } = require('./scripts/seedDictionary');
+const { seedDefaultPackages } = require('./controllers/subscriptionController');
 
 // ─── Express App ───────────────────────────────────────────────────────────
 const app = express();
 
 // ─── Middleware ────────────────────────────────────────────────────────────
-app.use(cors());
+// CORS: allow frontend origin from env, or * for dev; enable credentials
+const frontendUrl = process.env.FRONTEND_URL || '';
+app.use(cors({ origin: frontendUrl.split(',') || '*', credentials: true }));
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
 // ─── Inject memory DB into request for routes that need it ───────────────────
 app.use((req, res, next) => {
@@ -182,8 +205,11 @@ app.get('/', (req, res) => {
   res.json({ success: true, message: 'Case Lens AI API Running' });
 });
 
-// Authentication Module
-app.use('/api/auth', authRoutes);
+// Authentication Module (rate limited)
+app.use('/api/auth', authLimiter, authRoutes);
+
+// Subscription & Credits Module
+app.use('/api/subscription', subscriptionRoutes);
 
 // Admin Module
 app.use('/api/admin', adminRoutes);
@@ -235,8 +261,9 @@ app.use('/api/admin/cases', adminCaseRoutes);
 // AI Legal Chat Module
 app.use('/api/ai', aiRoutes);
 // Chat-history sessions (legal AI assistant sidebar)
-app.use('/api/chat', workspaceRoutes); // using workspace routes for chat
+app.use('/api/chat', chatRoutes);
 app.use('/api/workspace', workspaceRoutes);
+app.use('/api/workspace', adminCaseRoutes);
 app.use('/api/research', researchRoutes);
 app.use('/api/case-laws', caseLawRoutes);
 app.use('/api/cases', caseRoutes); // User cases
@@ -244,8 +271,21 @@ app.use('/api/cases', caseRoutes); // User cases
 app.use('/api/drafting', draftingRoutes);
 // Legal Dictionary Module
 app.use('/api/dictionary', dictionaryRoutes);
-// Compatibility mount: admin create-ai also resolves under /api/workspace/create-ai.
-app.use('/api/workspace/create-ai', adminCaseRoutes);
+
+// ─── Global Error Handler — No Leaks ───────────────────────────────────────
+app.use((err, req, res, next) => {
+  // In production: generic message only; in dev: include message
+  const isProduction = process.env.NODE_ENV === 'production';
+  const statusCode = err.statusCode || 500;
+  const message = isProduction ? 'Something went wrong.' : err.message || 'Something went wrong.';
+
+  // Do NOT expose stack traces or sensitive data in production
+  if (!isProduction) {
+    console.error('Unhandled error:', err);
+  }
+
+  res.status(statusCode).json({ success: false, message });
+});
 
 // ─── 404 Handler ───────────────────────────────────────────────────────────
 app.use((req, res) => {
@@ -258,6 +298,18 @@ const PORT = process.env.PORT || 5000;
 const server = app.listen(PORT, async () => {
   console.log(`Server running on port ${PORT}`);
   await connectDB();
+  if (dbConnected) {
+    try {
+      const result = await seedDictionary({ onlyIfEmpty: true });
+      if (result?.seeded) {
+        console.log(`Legal Dictionary auto-seeded with ${result.seeded} terms.`);
+      }
+      await seedDefaultPackages();
+      console.log('Default subscription packages verified.');
+    } catch (error) {
+      console.error(`Auto-seed skipped: ${error.message}`);
+    }
+  }
   console.log(`Database mode: ${dbConnected ? 'MongoDB Atlas' : 'In-Memory Fallback'}`);
 });
 

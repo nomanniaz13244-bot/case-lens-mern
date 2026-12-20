@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import axios from 'axios';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, BriefcaseBusiness, ChartNoAxesCombined, Eye, FileText, FilePenLine, LoaderCircle, Package, Pencil, Plus, Search, ShieldCheck, Trash2, Users, X, Upload } from 'lucide-react';
+import { Activity, BookOpen, BriefcaseBusiness, ChartNoAxesCombined, CreditCard, Eye, FileText, FilePenLine, LoaderCircle, Package, Pencil, Plus, Search, ShieldCheck, Trash2, Users, X, Upload } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
 const tabs = [
@@ -12,6 +12,7 @@ const tabs = [
   { id: 'dictionary', label: 'Dictionary', icon: BookOpen },
   { id: 'draft-templates', label: 'Draft templates', icon: FilePenLine },
   { id: 'packages', label: 'Packages & pricing', icon: Package },
+  { id: 'payments', label: 'Payments', icon: CreditCard },
   { id: 'audit', label: 'Audit log', icon: Activity },
 ];
 const inputClass = 'w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm outline-none focus:border-black';
@@ -54,13 +55,20 @@ export default function Admin() {
   const [selected, setSelected] = useState([]);
   const [importOpen, setImportOpen] = useState(false);
   const [viewingUser, setViewingUser] = useState(null);
+  const [assigningUser, setAssigningUser] = useState(null);
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState('');
+  const [paymentGatewayFilter, setPaymentGatewayFilter] = useState('');
+  const [addPaymentOpen, setAddPaymentOpen] = useState(false);
+  const [bulkPlanOpen, setBulkPlanOpen] = useState(false);
+  const [bulkCreditsOpen, setBulkCreditsOpen] = useState(false);
   const [userPackages, setUserPackages] = useState([]);
-  const [packageView, setPackageView] = useState('management');
+  const [packageView, setPackageView] = useState('pricing');
   const [packageUsersRefreshKey, setPackageUsersRefreshKey] = useState(0);
 
   useEffect(() => {
     const pathTab = location.pathname.split('/')[2] || 'overview';
-    const validTab = tabs.some(({ id }) => id === pathTab) ? pathTab : 'overview';
+    const normalizedTab = ({ 'legal-laws': 'statutes', 'audit-log': 'audit' })[pathTab] || pathTab;
+    const validTab = tabs.some(({ id }) => id === normalizedTab) ? normalizedTab : 'overview';
     setTab(validTab);
     setPage(1);
     setQuery('');
@@ -70,7 +78,10 @@ export default function Admin() {
     setEditing(null);
     setImportOpen(false);
     setViewingUser(null);
-    setPackageView('management');
+    setAssigningUser(null);
+    setPaymentStatusFilter('');
+    setPaymentGatewayFilter('');
+    setPackageView('pricing');
   }, [location.pathname]);
 
   const selectTab = (id) => {
@@ -81,26 +92,43 @@ export default function Admin() {
     setApprovalFilter('');
     setSelected([]);
     setError('');
-    navigate(id === 'overview' ? '/admin' : `/admin/${id}`);
+    const route = ({ statutes: 'legal-laws', audit: 'audit-log' })[id] || id;
+    navigate(id === 'overview' ? '/admin' : `/admin/${route}`);
   };
 
-  const endpoint = useMemo(() => ({ users: '/api/admin/users', cases: '/api/admin/cases', statutes: '/api/admin/statutes', dictionary: '/api/admin/dictionary', 'draft-templates': '/api/admin/draft-templates', packages: '/api/admin/packages', audit: '/api/admin/audit-logs' }[tab]), [tab]);
+  const endpoint = useMemo(() => ({ approvals: '/api/admin/pending-users', users: '/api/admin/users', cases: '/api/admin/cases', statutes: '/api/admin/statutes', dictionary: '/api/admin/dictionary', 'draft-templates': '/api/admin/draft-templates', packages: '/api/admin/packages', payments: '/api/admin/payments', audit: '/api/admin/audit-logs' }[tab]), [tab]);
 
   const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
+      const authToken = localStorage.getItem('case_lens_token') || localStorage.getItem('token');
+      const headers = authToken ? { Authorization: `Bearer ${authToken}` } : {};
       if (tab === 'overview') {
-        const response = await axios.get('/api/admin/dashboard');
-        setData(response.data.data);
+        const [dashboardRes, statsRes] = await Promise.all([
+          axios.post('/api/admin/dashboard', {}, { headers }),
+          axios.get('/api/admin/stats', { headers }).catch(() => ({ data: { data: {} } })),
+        ]);
+        const dashData = dashboardRes.data.data || {};
+        const statsData = statsRes.data?.data || {};
+        setData({
+          ...dashData,
+          totals: {
+            ...(dashData.totals || {}),
+            users: statsData.totalUsers ?? dashData.totals?.users ?? 0,
+            cases: statsData.totalCases ?? dashData.totals?.cases ?? 0,
+            drafts: statsData.totalDrafts ?? 0,
+          },
+        });
       } else {
-        const response = await axios.get(endpoint, { params: { q: query, page, limit: 20, profession: tab === 'packages' ? undefined : professionFilter || undefined, category: tab === 'packages' ? professionFilter || undefined : undefined, approvalStatus: approvalFilter || undefined } });
+        const response = await axios.get(endpoint, { headers, params: { q: query, page, limit: 20, profession: tab === 'packages' ? undefined : professionFilter || undefined, category: tab === 'packages' ? professionFilter || undefined : undefined, approvalStatus: tab === 'approvals' ? 'pending_approval' : (approvalFilter || undefined), status: tab === 'payments' ? paymentStatusFilter || undefined : undefined, gateway: tab === 'payments' ? paymentGatewayFilter || undefined : undefined } });
         setItems(response.data.data || []);
         setPagination(response.data.pagination || null);
       }
     } catch (requestError) {
-      setError(requestError.response?.data?.message || 'Could not load admin data. Check that the backend is running and this account has admin access.');
+      console.error('Admin fetch error:', requestError.response?.status, requestError.response?.data || requestError.message);
+      setError(requestError.response?.data?.message || requestError.message || 'Admin request failed.');
     } finally { setLoading(false); }
-  }, [tab, endpoint, query, page, professionFilter, approvalFilter]);
+  }, [tab, endpoint, query, page, professionFilter, approvalFilter, paymentStatusFilter, paymentGatewayFilter]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -113,7 +141,7 @@ export default function Admin() {
     if (tab === 'dictionary') payload.relatedTerms = payload.relatedTerms || '';
     if (tab === 'cases' && !payload.decisionDate) delete payload.decisionDate;
     if (tab === 'packages') {
-      payload.credits = Number(payload.credits); payload.price = Number(payload.price); payload.isActive = payload.isActive === 'true';
+      payload.credits = Number(payload.credits); payload.price = Number(payload.price); payload.durationDays = Number(payload.durationDays || 30); payload.isActive = payload.isActive === 'true';
     }
     setSaving(true); setError('');
     try {
@@ -182,15 +210,25 @@ export default function Admin() {
   const openUserDetails = async (item) => {
     setViewingUser({ loading: true });
     try {
+      const authToken = localStorage.getItem('case_lens_token') || localStorage.getItem('token');
+      const headers = authToken ? { Authorization: `Bearer ${authToken}` } : {};
       const [userResponse, packageResponse] = await Promise.all([
-        axios.get(`/api/admin/users/${item._id}`),
-        axios.get('/api/admin/packages'),
+        axios.get(`/api/admin/users/${item._id}`, { headers }),
+        axios.get('/api/admin/packages', { headers }),
       ]);
       setUserPackages(packageResponse.data.data || []);
-      setViewingUser(userResponse.data.data);
+      const payload = userResponse.data?.data || {};
+      const resolvedUser = payload.user || payload;
+      setViewingUser({
+        ...resolvedUser,
+        payments: payload.payments || userResponse.data?.payments || [],
+        auditLogs: payload.auditLogs || userResponse.data?.auditLogs || [],
+        casesCount: payload.casesCount ?? userResponse.data?.casesCount ?? 0,
+      });
     } catch (requestError) {
+      console.error('Admin user details error:', requestError.response?.data || requestError.message);
       setViewingUser(null);
-      setError(requestError.response?.data?.message || 'Could not load this user profile.');
+      setError(requestError.response?.data?.message || requestError.message || 'Could not load this user profile.');
     }
   };
 
@@ -200,33 +238,141 @@ export default function Admin() {
       setItems((current) => current.map((item) => item._id === profile._id ? { ...item, ...response.data.data } : item));
       setPackageUsersRefreshKey((value) => value + 1);
       setViewingUser(null);
+    setAssigningUser(null);
+    setPaymentStatusFilter('');
+    setPaymentGatewayFilter('');
       notify('User profile and subscription updated.');
     } catch (requestError) { setError(requestError.response?.data?.message || 'Could not save user details.'); }
   };
 
-  if (user?.role !== 'admin') return <main className="flex-1 overflow-y-auto p-6"><div className="mx-auto mt-12 max-w-lg rounded-2xl border bg-white p-8 text-center"><ShieldCheck className="mx-auto mb-3" /><h1 className="text-xl font-bold">Admin access required</h1><p className="mt-2 text-sm text-gray-600">This area is available to authorized administrators.</p></div></main>;
+  const adjustCredits = async (item, delta) => {
+    try {
+      const response = await axios.patch(`/api/admin/users/${item._id}/credits`, { credits: delta });
+      setItems((current) => current.map((entry) => entry._id === item._id ? { ...entry, credits: response.data.data.credits } : entry));
+      notify(`Added +${delta} credits to ${item.fullName || item.email}.`);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Could not adjust credits.');
+    }
+  };
 
-  return <main className="flex-1 overflow-y-auto bg-[#F5F5F5] p-4 sm:p-8">
+  const toggleActiveUser = async (item) => {
+    try {
+      const nextActive = item.isActive === false;
+      const response = await axios.patch(`/api/admin/users/${item._id}/active`, { isActive: nextActive });
+      setItems((current) => current.map((entry) => entry._id === item._id ? { ...entry, isActive: response.data.data.isActive } : entry));
+      notify(nextActive ? `Activated ${item.email}.` : `Suspended ${item.email}.`);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Could not update account status.');
+    }
+  };
+
+  const submitAssignPlan = async (userId, payload) => {
+    try {
+      const response = await axios.patch(`/api/admin/users/${userId}/plan`, payload);
+      setItems((current) => current.map((entry) => entry._id === userId ? { ...entry, ...response.data.data } : entry));
+      setAssigningUser(null);
+      notify(response.data.message || 'Plan assigned.');
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Could not assign plan.');
+    }
+  };
+
+  const approveUserAction = async (item) => {
+    try {
+      await axios.post(`/api/admin/approve/${item._id}`);
+      setItems((current) => current.filter((entry) => entry._id !== item._id));
+      notify(`Approved ${item.fullName || item.email} (+25 welcome credits).`);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Could not approve user.');
+    }
+  };
+
+  const rejectUserAction = async (item) => {
+    try {
+      await axios.post(`/api/admin/reject/${item._id}`);
+      setItems((current) => current.filter((entry) => entry._id !== item._id));
+      notify(`Rejected ${item.fullName || item.email}.`);
+    } catch (requestError) {
+      setError(requestError.response?.data?.message || 'Could not reject user.');
+    }
+  };
+
+  if (user?.role !== 'admin') return <main className="admin-content flex-1 overflow-y-auto p-6 text-slate-900"><div className="mx-auto mt-12 max-w-lg rounded-2xl border bg-white p-8 text-center"><ShieldCheck className="mx-auto mb-3" /><h1 className="text-xl font-bold">Admin access required</h1><p className="mt-2 text-sm text-gray-600">This area is available to authorized administrators.</p></div></main>;
+
+  return <main className="admin-content flex-1 overflow-y-auto bg-[#F5F5F5] p-4 text-slate-900 sm:p-8">
     <div className="mx-auto max-w-7xl space-y-6">
       <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"><div><p className="text-xs font-bold uppercase tracking-[.18em] text-gray-500">Case Lens AI · Control center</p><h1 className="mt-1 text-3xl font-extrabold">Admin panel</h1><p className="mt-1 text-sm text-gray-600">Manage platform content, accounts and subscription packages.</p></div><div className="text-sm text-gray-500">Signed in as <span className="font-semibold text-gray-900">{user?.fullName}</span></div></header>
       {notice && <div role="status" className="rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">{notice}</div>}
       {error && <div role="alert" className="flex items-start justify-between gap-3 rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700"><span>{error}</span><button onClick={() => setError('')} aria-label="Dismiss"><X size={16} /></button></div>}
       {tab === 'cases' && <p className="rounded-lg border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">All Cases contains public legal precedents only. Lawyers’ private workspace cases are excluded.</p>}
-      {tab === 'packages' && <nav className="flex gap-2 rounded-xl border border-gray-200 bg-white p-2" aria-label="Package and pricing sections"><button className={`${secondaryClass} ${packageView === 'management' ? '!bg-black !text-white' : ''}`} onClick={() => { setPackageView('management'); setSelected([]); setQuery(''); setProfessionFilter(''); }}>Package Management</button><button className={`${secondaryClass} ${packageView === 'pricing' ? '!bg-black !text-white' : ''}`} onClick={() => { setPackageView('pricing'); setSelected([]); setQuery(''); setProfessionFilter(''); }}>Package Pricing</button></nav>}
       {tab !== 'overview' && <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-col gap-2 sm:flex-row">
           {(tab !== 'packages' || packageView === 'pricing') && <label className="relative block w-full sm:max-w-sm"><Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" /><input value={query} onChange={(event) => { setQuery(event.target.value); setPage(1); }} placeholder={tab === 'packages' ? 'Search package name or exact price…' : `Search ${tab}…`} className={`${inputClass} pl-9`} /></label>}
           {tab === 'users' && <select className={`${inputClass} sm:w-48`} value={professionFilter} onChange={(event) => { setProfessionFilter(event.target.value); setPage(1); }} aria-label="Filter by profession"><option value="">All professions</option><option value="advocate">Advocate</option><option value="lawyer">Lawyer</option><option value="legal_researcher">Legal researcher</option><option value="law_student">Law student</option><option value="law_firm">Law firm</option><option value="other">Other</option></select>}
           {tab === 'packages' && packageView === 'pricing' && <CategoryFilter value={professionFilter} onChange={(value) => { setProfessionFilter(value); setPage(1); }} label="Filter package category" />}
           {tab === 'users' && <select className={`${inputClass} sm:w-40`} value={approvalFilter} onChange={(event) => { setApprovalFilter(event.target.value); setPage(1); }} aria-label="Filter by approval"><option value="">All approvals</option><option value="pending">Pending approval</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select>}
+          {tab === 'payments' && <>
+            <select className={`${inputClass} sm:w-40`} value={paymentStatusFilter} onChange={(e) => { setPaymentStatusFilter(e.target.value); setPage(1); }} aria-label="Filter by payment status"><option value="">All statuses</option><option value="success">Success</option><option value="pending">Pending</option><option value="failed">Failed</option><option value="refunded">Refunded</option></select>
+            <select className={`${inputClass} sm:w-40`} value={paymentGatewayFilter} onChange={(e) => { setPaymentGatewayFilter(e.target.value); setPage(1); }} aria-label="Filter by gateway"><option value="">All gateways</option><option value="stripe">Stripe</option><option value="manual">Manual</option></select>
+          </>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-      {selected.length > 0 && (tab === 'users' ? <><span className="text-xs text-gray-500">{selected.length} selected</span><button className={secondaryClass} onClick={() => bulkAction('approve')}>Approve</button><button className={secondaryClass} onClick={() => bulkAction('reject')}>Reject</button><button className={secondaryClass} onClick={() => bulkAction('activate')}>Activate</button><button className={secondaryClass} onClick={() => bulkAction('suspend')}>Suspend</button><button className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50" onClick={() => bulkAction('delete')}><Trash2 size={15} /> Delete selected</button></> : (['cases', 'statutes', 'dictionary', 'draft-templates'].includes(tab) || (tab === 'packages' && packageView === 'pricing')) ? <><span className="text-xs text-gray-500">{selected.length} selected</span>{tab === 'packages' && <><button className={secondaryClass} onClick={() => bulkAction('activate')}>Activate</button><button className={secondaryClass} onClick={() => bulkAction('deactivate')}>Deactivate</button></>}<button className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50" onClick={() => bulkAction('delete')}><Trash2 size={15} /> Delete selected</button></> : null)}
+      {selected.length > 0 && (tab === 'users' ? null : (['cases', 'statutes', 'dictionary', 'draft-templates'].includes(tab) || (tab === 'packages' && packageView === 'pricing')) ? <><span className="text-xs text-gray-500">{selected.length} selected</span>{tab === 'packages' && <><button className={secondaryClass} onClick={() => bulkAction('activate')}>Activate</button><button className={secondaryClass} onClick={() => bulkAction('deactivate')}>Deactivate</button></>}<button className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50" onClick={() => bulkAction('delete')}><Trash2 size={15} /> Delete selected</button></> : null)}
           {['cases', 'statutes', 'dictionary', 'draft-templates', 'users'].includes(tab) && <button className={secondaryClass} onClick={() => setImportOpen(true)}><Upload size={15} /> Import CSV</button>}
+          {tab === 'payments' && <button className={buttonClass} onClick={() => setAddPaymentOpen(true)}><Plus size={16} /> Add Payment</button>}
           {(['cases', 'statutes', 'dictionary', 'draft-templates'].includes(tab) || (tab === 'packages' && packageView === 'pricing')) && <button className={buttonClass} onClick={() => setEditing({})}><Plus size={16} /> Add {tab === 'cases' ? 'case' : tab === 'statutes' ? 'law' : tab === 'dictionary' ? 'term' : tab === 'draft-templates' ? 'template' : 'package'}</button>}
         </div>
       </div>}
-      {loading ? <div className="flex min-h-56 items-center justify-center text-gray-500"><LoaderCircle className="mr-2 animate-spin" size={18} />Loading admin data…</div> : tab === 'overview' ? <Overview data={data} onNavigate={selectTab} /> : tab === 'users' ? <UsersTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onView={openUserDetails} onDelete={removeUser} onSave={async (item, patch) => { try { const response = await axios.patch(`/api/admin/users/${item._id}`, patch); setItems((current) => current.map((entry) => entry._id === item._id ? { ...entry, ...response.data.data } : entry)); notify('User updated.'); } catch (e) { setError(e.response?.data?.message || 'Could not update user.'); } }} currentUserId={user?._id} /> : tab === 'cases' ? <CasesTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onEdit={setEditing} onDelete={remove} /> : tab === 'statutes' ? <StatutesTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onEdit={setEditing} onDelete={remove} /> : tab === 'dictionary' ? <DictionaryTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onEdit={setEditing} onDelete={remove} /> : tab === 'draft-templates' ? <TemplatesTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onEdit={setEditing} onDelete={remove} /> : tab === 'packages' ? <div className="space-y-5">{packageView === 'management' ? <PackageUsersSearch refreshKey={packageUsersRefreshKey} onView={openUserDetails} /> : <PackagesTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onEdit={setEditing} onDelete={remove} pricingOnly />}</div> : <AuditTable items={items} />}
+      {tab === 'users' && selected.length > 0 && (
+        <div className="sticky top-2 z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-300 bg-white/95 px-4 py-3 shadow-md backdrop-blur">
+          <div className="flex items-center gap-3">
+            <span className="text-sm font-bold text-black">
+              {selected.length} {selected.length === 1 ? 'user' : 'users'} selected
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelected([])}
+              className="text-xs font-semibold text-gray-500 underline hover:text-black"
+            >
+              Clear selection
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" className={buttonClass} onClick={() => setBulkPlanOpen(true)}>
+              <Package size={15} /> Bulk Assign Plan
+            </button>
+            <button type="button" className={secondaryClass} onClick={() => setBulkCreditsOpen(true)}>
+              <Plus size={15} /> Bulk Add Credits
+            </button>
+            <button type="button" className={secondaryClass} onClick={() => bulkAction('approve')}>Approve</button>
+            <button type="button" className={secondaryClass} onClick={() => bulkAction('reject')}>Reject</button>
+            <button type="button" className={secondaryClass} onClick={() => bulkAction('activate')}>Activate</button>
+            <button type="button" className={secondaryClass} onClick={() => bulkAction('suspend')}>Suspend</button>
+            <button type="button" className="inline-flex items-center gap-2 rounded-lg border border-red-200 px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50" onClick={() => bulkAction('delete')}><Trash2 size={15} /> Delete selected</button>
+          </div>
+        </div>
+      )}
+      {loading ? <div className="flex min-h-56 items-center justify-center text-gray-500"><LoaderCircle className="mr-2 animate-spin" size={18} />Loading admin data…</div> : tab === 'overview' ? <Overview data={data} onNavigate={selectTab} /> : tab === 'approvals' ? <ApprovalsTable items={items} onApprove={approveUserAction} onReject={rejectUserAction} /> : tab === 'users' ? <UsersTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onView={openUserDetails} onAssignPlan={setAssigningUser} onAddCredits={adjustCredits} onToggleActive={toggleActiveUser} onDelete={removeUser} onSave={async (item, patch) => {
+  try {
+    const roleRes = await axios.patch(`/api/admin/users/${item._id}/role`, {
+      approvalStatus: patch.approvalStatus,
+      role: patch.role,
+      credits: patch.credits,
+    });
+    let merged = roleRes.data?.data || {};
+    if (item._id !== user?._id) {
+      const activeRes = await axios.patch(`/api/admin/users/${item._id}/active`, {
+        isActive: patch.isActive,
+      });
+      merged = { ...merged, ...(activeRes.data?.data || {}) };
+    }
+    setItems((current) => current.map((entry) => entry._id === item._id ? { ...entry, ...merged } : entry));
+    notify('User updated.');
+  } catch (e) {
+    setError(e.response?.data?.message || 'Could not update user.');
+    throw e;
+  }
+}} currentUserId={user?._id} /> : tab === 'cases' ? <CasesTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onEdit={setEditing} onDelete={remove} /> : tab === 'statutes' ? <StatutesTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onEdit={setEditing} onDelete={remove} /> : tab === 'dictionary' ? <DictionaryTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onEdit={setEditing} onDelete={remove} /> : tab === 'draft-templates' ? <TemplatesTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onEdit={setEditing} onDelete={remove} /> : tab === 'packages' ? <div className="space-y-5">{packageView === 'management' ? <PackageUsersSearch refreshKey={packageUsersRefreshKey} onView={openUserDetails} /> : <PackagesTable items={items} selected={selected} onToggle={toggleSelected} onToggleAll={toggleAll} onEdit={setEditing} onDelete={remove} pricingOnly />}</div> : tab === 'payments' ? <PaymentsTable items={items} /> : <AuditTable items={items} />}
       {pagination?.pages > 1 && <div className="flex items-center justify-between rounded-xl border border-gray-200 bg-white px-4 py-3 text-sm"><span>Page {pagination.page} of {pagination.pages} · {pagination.total} records</span><div className="flex gap-2"><button className={secondaryClass} disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Previous</button><button className={secondaryClass} disabled={page >= pagination.pages} onClick={() => setPage((value) => value + 1)}>Next</button></div></div>}
     </div>
     {editing && tab === 'cases' && <Modal title={editing._id ? 'Edit legal case' : 'Add legal case'} onClose={() => setEditing(null)}><CaseForm value={editing} onSubmit={save} onCancel={() => setEditing(null)} saving={saving} />{error && <p className="mt-3 text-sm text-red-600">{error}</p>}</Modal>}
@@ -236,6 +382,32 @@ export default function Admin() {
     {editing && tab === 'packages' && <Modal title={editing._id ? 'Edit package' : 'Add package'} onClose={() => setEditing(null)}><PackageForm value={editing} onSubmit={save} onCancel={() => setEditing(null)} saving={saving} />{error && <p className="mt-3 text-sm text-red-600">{error}</p>}</Modal>}
     {importOpen && <Modal title={`Bulk import ${tab}`} onClose={() => setImportOpen(false)}><ImportForm resource={tab} onImport={importCsv} onCancel={() => setImportOpen(false)} /></Modal>}
     {viewingUser && (viewingUser.loading ? <Modal title="User profile" onClose={() => setViewingUser(null)}><div className="py-10 text-center text-gray-500"><LoaderCircle className="mx-auto mb-2 animate-spin" />Loading account details…</div></Modal> : <UserDetailsModal user={viewingUser} packages={userPackages} onClose={() => setViewingUser(null)} onSave={saveUserDetails} />)}
+    {assigningUser && <AssignPlanModal user={assigningUser} onClose={() => setAssigningUser(null)} onSubmit={(payload) => submitAssignPlan(assigningUser._id, payload)} />}
+    {addPaymentOpen && <AddPaymentModal onClose={() => setAddPaymentOpen(false)} onCreated={(msg) => { setAddPaymentOpen(false); notify(msg || 'Manual payment recorded.'); load(); }} />}
+    {bulkPlanOpen && (
+      <BulkAssignPlanModal
+        userIds={selected}
+        onClose={() => setBulkPlanOpen(false)}
+        onAssigned={(count) => {
+          setBulkPlanOpen(false);
+          setSelected([]);
+          notify(`Plan assigned to ${count} user${count === 1 ? '' : 's'}`);
+          load();
+        }}
+      />
+    )}
+    {bulkCreditsOpen && (
+      <BulkAddCreditsModal
+        userIds={selected}
+        onClose={() => setBulkCreditsOpen(false)}
+        onUpdated={(msg) => {
+          setBulkCreditsOpen(false);
+          setSelected([]);
+          notify(msg || 'Credits updated for selected users.');
+          load();
+        }}
+      />
+    )}
   </main>;
 }
 
@@ -244,19 +416,507 @@ function Overview({ data, onNavigate }) {
   const max = Math.max(1, ...(data?.signups || []).map((day) => day.count));
   return <div className="space-y-5">
     <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{[
-      ['Total users', totals.users, Users], ['Pending approvals', totals.pendingUsers, ShieldCheck], ['Active accounts', totals.activeUsers, ShieldCheck], ['Public cases', totals.cases, FileText], ['Legal laws', totals.statutes, BookOpen], ['Dictionary terms', totals.dictionaryTerms, BookOpen], ['Active draft templates', totals.draftTemplates, FilePenLine],
-    ].map(([label, value, Icon]) => <div key={label} className="rounded-xl border border-gray-200 bg-white p-5"><div className="flex items-center justify-between"><span className="text-sm text-gray-500">{label}</span><Icon size={18} className="text-gray-500" /></div><p className="mt-3 text-3xl font-bold">{value ?? 0}</p>{label === 'Active accounts' && <p className="mt-1 text-xs text-gray-500">{totals.suspendedUsers ?? 0} suspended</p>}</div>)}</section>
+      ['Total users', totals.users, Users], ['Total cases', totals.cases, FileText], ['Total drafts', totals.drafts, FilePenLine], ['Total revenue (PKR)', `PKR ${Number(totals.totalRevenue ?? 0).toLocaleString()}`, CreditCard], ['Pending approvals', totals.pendingUsers, ShieldCheck], ['Active accounts', totals.activeUsers, ShieldCheck], ['Legal laws', totals.statutes, BookOpen], ['Dictionary terms', totals.dictionaryTerms, BookOpen], ['Active draft templates', totals.draftTemplates, FilePenLine],
+    ].map(([label, value, Icon]) => <div key={label} className="rounded-xl border border-gray-200 bg-white p-5"><div className="flex items-center justify-between"><span className="text-sm text-gray-500">{label}</span><Icon size={18} className="text-gray-500" /></div><p className="mt-3 text-3xl font-bold text-slate-900">{value ?? 0}</p>{label === 'Active accounts' && <p className="mt-1 text-xs text-slate-500">{totals.suspendedUsers ?? 0} suspended</p>}</div>)}</section>
     <section className="grid gap-5 xl:grid-cols-2"><div className="rounded-xl border border-gray-200 bg-white p-5"><div className="mb-4 flex items-center justify-between"><div><h2 className="font-bold">New account registrations</h2><p className="mt-1 text-xs text-gray-500">Last 30 days</p></div><ChartNoAxesCombined size={18} className="text-gray-500" /></div><div className="flex h-36 items-end gap-1 border-b border-gray-100 px-1">{(data?.signups || []).map((day) => <div key={day._id} className="group relative flex h-full flex-1 items-end" title={`${day._id}: ${day.count}`}><div className="w-full rounded-t bg-gray-800" style={{ height: `${Math.max(4, (day.count / max) * 100)}%` }} /></div>)}</div><div className="mt-2 flex justify-between text-[10px] text-gray-400"><span>{data?.signups?.[0]?._id || 'No registrations'}</span><span>{data?.signups?.at(-1)?._id || ''}</span></div></div>
       <div className="rounded-xl border border-gray-200 bg-white p-5"><h2 className="mb-3 font-bold">Recent platform activity</h2>{data?.recentActivity?.length ? <div className="divide-y divide-gray-100">{data.recentActivity.slice(0, 5).map((entry) => <div className="flex items-start justify-between gap-3 py-3" key={entry._id}><div><p className="text-sm font-semibold">{entry.action.replaceAll('.', ' ')}</p><p className="mt-0.5 text-xs text-gray-500">{entry.actorName} · {entry.details || entry.targetType}</p></div><span className="shrink-0 text-xs text-gray-400">{dateLabel(entry.createdAt)}</span></div>)}</div> : <p className="py-8 text-center text-sm text-gray-500">No admin actions recorded yet.</p>}</div></section>
     <div className="flex flex-wrap gap-2">{[['users', 'Manage users'], ['cases', 'Manage all cases'], ['statutes', 'Manage legal laws'], ['dictionary', 'Manage dictionary'], ['draft-templates', 'Manage draft templates'], ['packages', 'Manage packages']].map(([id, label]) => <button className={secondaryClass} key={id} onClick={() => onNavigate(id)}>{label} →</button>)}</div>
   </div>;
 }
 
-function UsersTable({ items, selected, onToggle, onToggleAll, onSave, onView, onDelete, currentUserId }) {
+function ApprovalsTable({ items, onApprove, onReject }) {
+  return (
+    <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <table className="w-full min-w-[780px] text-left text-sm">
+        <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+          <tr>
+            {['User', 'Profession', 'Organization', 'Email Verified', 'Registered', 'Actions'].map((h) => (
+              <th className="px-4 py-3" key={h}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {items.map((item) => (
+            <tr key={item._id}>
+              <td className="px-4 py-3">
+                <p className="font-semibold text-black">{item.fullName}</p>
+                <p className="text-xs text-gray-500">{item.email}</p>
+              </td>
+              <td className="px-4 py-3">{professionLabel(item.profession)}</td>
+              <td className="px-4 py-3 text-gray-600">{item.organization || '—'}</td>
+              <td className="px-4 py-3">
+                <span className="inline-flex rounded-full bg-green-100 px-2.5 py-0.5 text-xs font-semibold text-green-800">
+                  Verified
+                </span>
+              </td>
+              <td className="px-4 py-3 text-gray-500">{dateLabel(item.createdAt)}</td>
+              <td className="px-4 py-3">
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    className={buttonClass}
+                    onClick={() => onApprove(item)}
+                  >
+                    Approve (+25 credits)
+                  </button>
+                  <button
+                    type="button"
+                    className="rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-50"
+                    onClick={() => onReject(item)}
+                  >
+                    Reject
+                  </button>
+                </div>
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {!items.length && <Empty text="No accounts awaiting approval." />}
+    </div>
+  );
+}
+
+function UsersTable({ items, selected, onToggle, onToggleAll, onSave, onView, onAssignPlan, onAddCredits, onToggleActive, onDelete, currentUserId }) {
   const [drafts, setDrafts] = useState({});
   const update = (item, change) => setDrafts((current) => ({ ...current, [item._id]: { ...(current[item._id] || item), ...change } }));
+  const clearDraft = (id) => setDrafts((current) => { const next = { ...current }; delete next[id]; return next; });
   const selectable = items.filter((item) => item._id !== currentUserId);
-  return <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white"><table className="w-full min-w-[1080px] text-left text-sm"><thead className="bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="w-10 px-4 py-3"><input type="checkbox" aria-label="Select users" checked={selectable.length > 0 && selectable.every((item) => selected.includes(item._id))} onChange={(e) => onToggleAll(selectable, e.target.checked)} /></th>{['User', 'Profession', 'Approval', 'Role', 'Credits', 'Subscription', 'Status', 'Joined', 'Action'].map((x) => <th className="px-4 py-3" key={x}>{x}</th>)}</tr></thead><tbody className="divide-y divide-gray-100">{items.map((item) => { const row = drafts[item._id] || item; const changed = drafts[item._id]; return <tr key={item._id}><td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${item.email}`} checked={selected.includes(item._id)} disabled={item._id === currentUserId} onChange={() => onToggle(item._id)} /></td><td className="px-4 py-3"><p className="font-semibold">{item.fullName}</p><p className="text-xs text-gray-500">{item.email}</p></td><td className="px-4 py-3">{professionLabel(item.profession)}{item.organization && <p className="text-xs text-gray-500">{item.organization}</p>}</td><td className="px-4 py-3"><select className={`${inputClass} min-w-32`} value={row.approvalStatus || 'approved'} onChange={(e) => update(item, { approvalStatus: e.target.value })}><option value="pending">Pending</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></td><td className="px-4 py-3"><select className={`${inputClass} min-w-28`} value={row.role} onChange={(e) => update(item, { role: e.target.value })} disabled={item._id === currentUserId}><option value="user">User</option><option value="admin">Admin</option></select></td><td className="px-4 py-3"><input className={`${inputClass} w-24`} type="number" min="0" value={row.credits ?? 0} onChange={(e) => update(item, { credits: Number(e.target.value) })} /></td><td className="px-4 py-3"><span>{item.subscriptionPackageName || 'Free'}</span><p className="text-xs capitalize text-gray-500">{item.subscriptionStatus || 'free'}</p></td><td className="px-4 py-3"><select className={`${inputClass} min-w-28`} value={row.isActive === false ? 'false' : 'true'} disabled={item._id === currentUserId} onChange={(e) => update(item, { isActive: e.target.value === 'true' })}><option value="true">Active</option><option value="false">Suspended</option></select></td><td className="px-4 py-3 text-gray-500">{dateLabel(item.createdAt)}</td><td className="px-4 py-3"><div className="flex gap-2"><button className={secondaryClass} onClick={() => onView(item)}><Eye size={14} /> Details</button><button className={secondaryClass} disabled={!changed} onClick={() => onSave(item, { approvalStatus: row.approvalStatus || 'approved', role: row.role, credits: Number(row.credits), isActive: row.isActive !== false })}><Pencil size={14} /> Save</button><button className="rounded-lg border border-red-200 p-2 text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40" disabled={item._id === currentUserId} onClick={() => onDelete(item)} aria-label={`Delete ${item.email}`} title="Delete user"><Trash2 size={15} /></button></div></td></tr>; })}</tbody></table>{!items.length && <Empty text="No users found." />}</div>;
+  return <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white"><table className="w-full min-w-[1220px] text-left text-sm"><thead className="bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="w-10 px-4 py-3"><input type="checkbox" aria-label="Select users" checked={selectable.length > 0 && selectable.every((item) => selected.includes(item._id))} onChange={(e) => onToggleAll(selectable, e.target.checked)} /></th>{['User', 'Profession', 'Approval', 'Role', 'Credits', 'Plan & Expiry', 'Status', 'Joined', 'Actions'].map((x) => <th className="px-4 py-3" key={x}>{x}</th>)}</tr></thead><tbody className="divide-y divide-gray-100">{items.map((item) => { const row = drafts[item._id] || item; const changed = Boolean(drafts[item._id]); const planLabel = item.subscription?.plan || item.subscriptionPackageName || item.plan || 'Free'; const subStatus = item.subscription?.status || item.subscriptionStatus || 'none'; const subExpiry = item.subscription?.endDate || item.subscriptionEndsAt || item.planExpiry; return <tr key={item._id}><td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${item.email}`} checked={selected.includes(item._id)} disabled={item._id === currentUserId} onChange={() => onToggle(item._id)} /></td><td className="px-4 py-3"><p className="font-semibold">{item.fullName}</p><p className="text-xs text-gray-500">{item.email}</p></td><td className="px-4 py-3">{professionLabel(item.profession)}{item.organization && <p className="text-xs text-gray-500">{item.organization}</p>}</td><td className="px-4 py-3"><select className={`${inputClass} min-w-32`} value={row.approvalStatus || 'approved'} onChange={(e) => update(item, { approvalStatus: e.target.value })}><option value="pending_email">Pending Email</option><option value="pending_approval">Pending Approval</option><option value="approved">Approved</option><option value="rejected">Rejected</option></select></td><td className="px-4 py-3"><select className={`${inputClass} min-w-24`} value={row.role} onChange={(e) => update(item, { role: e.target.value })} disabled={item._id === currentUserId}><option value="user">User</option><option value="admin">Admin</option></select></td><td className="px-4 py-3"><div className="flex items-center gap-1"><input className={`${inputClass} w-20`} type="number" min="0" value={row.credits ?? 0} onChange={(e) => update(item, { credits: Number(e.target.value) })} /><button type="button" onClick={() => onAddCredits(item, 25)} className="rounded border border-gray-300 px-1.5 py-1 text-xs font-semibold hover:bg-gray-100" title="Add 25 credits">+25</button><button type="button" onClick={() => onAddCredits(item, 100)} className="rounded border border-gray-300 px-1.5 py-1 text-xs font-semibold hover:bg-gray-100" title="Add 100 credits">+100</button></div></td><td className="px-4 py-3"><span className="font-medium">{planLabel}</span><p className="text-xs capitalize text-gray-500">{subStatus}{subExpiry ? ` · ${dateLabel(subExpiry)}` : ''}</p></td><td className="px-4 py-3"><button type="button" disabled={item._id === currentUserId} onClick={() => update(item, { isActive: row.isActive === false })} className={`rounded-full px-2.5 py-1 text-xs font-semibold ${row.isActive === false ? 'bg-red-100 text-red-700 hover:bg-red-200' : 'bg-green-100 text-green-800 hover:bg-green-200'} disabled:opacity-50`} title="Toggle active status (click Save to persist)">{row.isActive === false ? 'Suspended' : 'Active'}</button></td><td className="px-4 py-3 text-gray-500">{dateLabel(item.createdAt)}</td><td className="px-4 py-3"><div className="flex flex-wrap gap-1.5"><button className={secondaryClass} onClick={() => onAssignPlan(item)}><Package size={14} /> Assign Plan</button><button className={secondaryClass} onClick={() => onView(item)}><Eye size={14} /> Details</button><button className={secondaryClass} disabled={!changed} onClick={async () => { try { await onSave(item, { approvalStatus: row.approvalStatus || 'approved', role: row.role, credits: Number(row.credits), isActive: row.isActive !== false }); clearDraft(item._id); } catch {} }}><Pencil size={14} /> Save</button><button className="rounded-lg border border-red-200 p-2 text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40" disabled={item._id === currentUserId} onClick={() => onDelete(item)} aria-label={`Delete ${item.email}`} title="Delete user"><Trash2 size={15} /></button></div></td></tr>; })}</tbody></table>{!items.length && <Empty text="No users found." />}</div>;
+}
+
+function PaymentsTable({ items }) {
+  const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
+  const resolveUrl = (url) => (!url ? '' : url.startsWith('http') ? url : `${apiBase}${url}`);
+  return (
+    <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
+      <table className="w-full min-w-[880px] text-left text-sm">
+        <thead className="bg-gray-50 text-xs uppercase text-gray-500">
+          <tr>
+            {['User', 'Amount', 'Plan', 'Gateway', 'Status', 'Date', 'Screenshot', 'Note / Tx ID'].map((h) => (
+              <th className="px-4 py-3" key={h}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-gray-100">
+          {items.map((p) => {
+            const imgUrl = resolveUrl(p.screenshotUrl);
+            return (
+              <tr key={p._id}>
+                <td className="px-4 py-3">
+                  <p className="font-semibold text-black">{p.userId?.fullName || 'User'}</p>
+                  <p className="text-xs text-gray-500">{p.userId?.email || String(p.userId || '')}</p>
+                </td>
+                <td className="px-4 py-3 font-semibold">{p.amount > 0 ? `${p.currency || 'PKR'} ${Number(p.amount).toLocaleString()}` : 'PKR 0'}</td>
+                <td className="px-4 py-3 font-semibold">{p.plan}</td>
+                <td className="px-4 py-3 capitalize">{p.gateway}</td>
+                <td className="px-4 py-3">
+                  <span className={`inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold capitalize ${p.status === 'success' ? 'bg-green-100 text-green-800' : p.status === 'failed' ? 'bg-red-100 text-red-800' : 'bg-gray-100 text-gray-700'}`}>
+                    {p.status}
+                  </span>
+                </td>
+                <td className="px-4 py-3 text-gray-500">{p.createdAt ? new Date(p.createdAt).toLocaleString() : '—'}</td>
+                <td className="px-4 py-3">
+                  {imgUrl ? (
+                    <a href={imgUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 text-xs font-semibold text-black underline hover:text-gray-700">
+                      <img src={imgUrl} alt="Payment receipt" className="h-9 w-9 rounded border border-gray-200 object-cover" />
+                      View
+                    </a>
+                  ) : (
+                    <span className="text-xs text-gray-400">—</span>
+                  )}
+                </td>
+                <td className="px-4 py-3 text-xs text-gray-500">{p.note || p.transactionId || '—'}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {!items.length && <Empty text="No payment records found." />}
+    </div>
+  );
+}
+
+function AddPaymentModal({ onClose, onCreated }) {
+  const [users, setUsers] = useState([]);
+  const [packages, setPackages] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [userId, setUserId] = useState('');
+  const [plan, setPlan] = useState('');
+  const [amount, setAmount] = useState('');
+  const [credits, setCredits] = useState('');
+  const [note, setNote] = useState('');
+  const [screenshot, setScreenshot] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      axios.get('/api/admin/users', { params: { limit: 100 } }),
+      axios.get('/api/admin/packages'),
+    ])
+      .then(([uRes, pRes]) => {
+        if (!active) return;
+        const userList = uRes.data?.data || [];
+        const pkgList = pRes.data?.data || [];
+        setUsers(userList);
+        setPackages(pkgList);
+        if (userList[0]) setUserId(userList[0]._id);
+        const firstPkg = pkgList.find((p) => p.isActive !== false) || pkgList[0];
+        if (firstPkg) {
+          setPlan(firstPkg.name);
+          setAmount(String(firstPkg.price ?? 0));
+          setCredits(String(firstPkg.credits ?? 0));
+        }
+      })
+      .catch(() => {
+        if (active) setError('Failed to load users or packages.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const handlePlanChange = (nextPlan) => {
+    setPlan(nextPlan);
+    const matched = packages.find((p) => p.name === nextPlan);
+    if (matched) {
+      setAmount(String(matched.price ?? 0));
+      setCredits(String(matched.credits ?? 0));
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!userId) { setError('Please select a user.'); return; }
+    setSaving(true);
+    setError('');
+    try {
+      const formData = new FormData();
+      formData.append('userId', userId);
+      formData.append('amount', amount || '0');
+      formData.append('plan', plan || 'Pro');
+      formData.append('credits', credits || '0');
+      formData.append('note', note);
+      if (screenshot) formData.append('screenshot', screenshot);
+      const res = await axios.post('/api/admin/payments/add', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      onCreated(res.data?.message || 'Payment added successfully.');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Failed to record payment.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title="Add Manual Payment" onClose={onClose}>
+      {loading ? (
+        <div className="flex items-center justify-center py-8 text-sm text-gray-500">
+          <LoaderCircle size={16} className="mr-2 animate-spin" /> Loading users &amp; packages...
+        </div>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
+          <Field label="User *">
+            <select className={inputClass} value={userId} onChange={(e) => setUserId(e.target.value)} required>
+              {users.map((u) => (
+                <option key={u._id} value={u._id}>{u.fullName} ({u.email})</option>
+              ))}
+            </select>
+          </Field>
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Plan *">
+              <select className={inputClass} value={plan} onChange={(e) => handlePlanChange(e.target.value)} required>
+                {packages.map((pkg) => (
+                  <option key={pkg._id} value={pkg.name}>{pkg.name}</option>
+                ))}
+                {!packages.length && <option value="Pro">Pro</option>}
+              </select>
+            </Field>
+            <Field label="Amount (PKR) *">
+              <input className={inputClass} type="number" min="0" step="0.01" required value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </Field>
+            <Field label="Credits to Assign *">
+              <input className={inputClass} type="number" min="0" required value={credits} onChange={(e) => setCredits(e.target.value)} />
+            </Field>
+          </div>
+          <Field label="Payment Screenshot (Image)">
+            <input className={inputClass} type="file" accept="image/*" onChange={(e) => setScreenshot(e.target.files?.[0] || null)} />
+          </Field>
+          <Field label="Note">
+            <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g., Bank transfer / JazzCash / Easypaisa ref" />
+          </Field>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className={secondaryClass} onClick={onClose}>Cancel</button>
+            <button type="submit" className={buttonClass} disabled={saving}>
+              {saving && <LoaderCircle size={15} className="animate-spin" />}
+              Submit Payment
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+function BulkAssignPlanModal({ userIds, onClose, onAssigned }) {
+  const [packages, setPackages] = useState([]);
+  const [loadingPackages, setLoadingPackages] = useState(true);
+  const [plan, setPlan] = useState('');
+  const [credits, setCredits] = useState('200');
+  const [durationDays, setDurationDays] = useState('30');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    axios.get('/api/admin/packages')
+      .then((res) => {
+        if (!active) return;
+        const activeList = (res.data?.data || []).filter((pkg) => pkg.isActive !== false);
+        setPackages(activeList);
+        const defaultPkg = activeList.find((p) => p.name.toLowerCase() === 'pro') || activeList[0];
+        if (defaultPkg) {
+          setPlan(defaultPkg.name);
+          setCredits(String(defaultPkg.credits ?? 0));
+          setDurationDays(String(defaultPkg.durationDays || (defaultPkg.billingPeriod === 'year' ? 365 : 30)));
+        }
+      })
+      .catch(() => {
+        if (active) setError('Could not load active packages.');
+      })
+      .finally(() => {
+        if (active) setLoadingPackages(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  const handlePlanSelect = (nextPlan) => {
+    setPlan(nextPlan);
+    const matched = packages.find((p) => p.name === nextPlan);
+    if (matched) {
+      setCredits(String(matched.credits ?? 0));
+      setDurationDays(String(matched.durationDays || (matched.billingPeriod === 'year' ? 365 : 30)));
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!plan || !userIds.length) return;
+    setSaving(true);
+    setError('');
+    try {
+      const res = await axios.post('/api/admin/users/bulk-plan', {
+        userIds,
+        plan,
+        credits: Number(credits),
+        durationDays: Number(durationDays),
+      });
+      const assignedCount = res.data?.data?.assignedCount ?? userIds.length;
+      onAssigned(assignedCount);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Bulk plan assignment failed.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title={`Bulk Assign Plan (${userIds.length} user${userIds.length === 1 ? '' : 's'})`} onClose={onClose}>
+      {loadingPackages ? (
+        <div className="flex items-center justify-center py-8 text-sm text-gray-500">
+          <LoaderCircle size={16} className="mr-2 animate-spin" /> Loading active packages...
+        </div>
+      ) : packages.length === 0 ? (
+        <p className="py-6 text-center text-sm text-gray-600">
+          No active packages found. Create an active package in Packages &amp; Pricing first.
+        </p>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Plan *">
+              <select className={inputClass} value={plan} onChange={(e) => handlePlanSelect(e.target.value)} required>
+                {packages.map((pkg) => (
+                  <option key={pkg._id} value={pkg.name}>
+                    {pkg.name} ({pkg.currency || 'PKR'} {Number(pkg.price).toLocaleString()})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Credits *">
+              <input className={inputClass} type="number" min="0" required value={credits} onChange={(e) => setCredits(e.target.value)} />
+            </Field>
+            <Field label="Duration (days) *">
+              <input className={inputClass} type="number" min="1" required value={durationDays} onChange={(e) => setDurationDays(e.target.value)} />
+            </Field>
+          </div>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className={secondaryClass} onClick={onClose}>Cancel</button>
+            <button type="submit" className={buttonClass} disabled={saving}>
+              {saving && <LoaderCircle size={15} className="animate-spin" />}
+              Confirm Assign
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
+}
+
+function BulkAddCreditsModal({ userIds, onClose, onUpdated }) {
+  const [delta, setDelta] = useState('50');
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!userIds.length) return;
+    setSaving(true);
+    setError('');
+    try {
+      const res = await axios.post('/api/admin/users/bulk-credits', {
+        userIds,
+        delta: Number(delta),
+      });
+      onUpdated(res.data?.message || `Credits updated for ${res.data?.data?.updatedCount ?? userIds.length} users.`);
+    } catch (err) {
+      setError(err.response?.data?.message || 'Bulk credits update failed.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title={`Bulk Add Credits (${userIds.length} user${userIds.length === 1 ? '' : 's'})`} onClose={onClose}>
+      <form onSubmit={handleSubmit} className="space-y-4">
+        {error && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">{error}</p>}
+        <Field label="Credits Delta (positive to add, negative to deduct) *">
+          <input className={inputClass} type="number" required value={delta} onChange={(e) => setDelta(e.target.value)} />
+        </Field>
+        <div className="flex justify-end gap-2 pt-2">
+          <button type="button" className={secondaryClass} onClick={onClose}>Cancel</button>
+          <button type="submit" className={buttonClass} disabled={saving}>
+            {saving && <LoaderCircle size={15} className="animate-spin" />}
+            Apply Credits
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function AssignPlanModal({ user, onClose, onSubmit }) {
+  const [packages, setPackages] = useState([]);
+  const [loadingPackages, setLoadingPackages] = useState(true);
+  const [plan, setPlan] = useState('');
+  const [credits, setCredits] = useState('200');
+  const [durationDays, setDurationDays] = useState('30');
+  const [addToExisting, setAddToExisting] = useState(false);
+  const [note, setNote] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const fetchPackages = async () => {
+      try {
+        const res = await axios.get('/api/admin/packages');
+        if (!active) return;
+        const activeList = (res.data?.data || []).filter((pkg) => pkg.isActive !== false);
+        setPackages(activeList);
+        const defaultPkg = activeList.find((p) => p.name.toLowerCase() === 'pro') || activeList[0];
+        if (defaultPkg) {
+          setPlan(defaultPkg.name);
+          setCredits(String(defaultPkg.credits ?? 0));
+          setDurationDays(String(defaultPkg.durationDays ?? (defaultPkg.billingPeriod === 'year' ? 365 : defaultPkg.billingPeriod === 'month' ? 30 : 0)));
+        }
+      } catch {
+        // fallback handled by empty state
+      } finally {
+        if (active) setLoadingPackages(false);
+      }
+    };
+    fetchPackages();
+    return () => { active = false; };
+  }, []);
+
+  const handlePlanSelect = (nextPlan) => {
+    setPlan(nextPlan);
+    const matched = packages.find((p) => p.name === nextPlan);
+    if (matched) {
+      setCredits(String(matched.credits ?? 0));
+      setDurationDays(String(matched.durationDays ?? (matched.billingPeriod === 'year' ? 365 : matched.billingPeriod === 'month' ? 30 : 0)));
+    }
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!plan) return;
+    setSaving(true);
+    try {
+      await onSubmit({
+        plan,
+        credits: Number(credits),
+        durationDays: Number(durationDays),
+        addToExisting,
+        note,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title={`Assign Plan — ${user.fullName || user.email}`} onClose={onClose}>
+      {loadingPackages ? (
+        <div className="flex items-center justify-center py-8 text-sm text-gray-500">
+          <LoaderCircle size={16} className="mr-2 animate-spin" /> Loading active packages...
+        </div>
+      ) : packages.length === 0 ? (
+        <p className="py-6 text-center text-sm text-gray-600">
+          No active packages found. Create an active package in Packages &amp; Pricing first.
+        </p>
+      ) : (
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid gap-4 sm:grid-cols-3">
+            <Field label="Plan">
+              <select className={inputClass} value={plan} onChange={(e) => handlePlanSelect(e.target.value)}>
+                {packages.map((pkg) => (
+                  <option key={pkg._id} value={pkg.name}>
+                    {pkg.name} ({pkg.currency || 'PKR'} {Number(pkg.price).toLocaleString()})
+                  </option>
+                ))}
+              </select>
+            </Field>
+            <Field label="Credits">
+              <input className={inputClass} type="number" min="0" required value={credits} onChange={(e) => setCredits(e.target.value)} />
+            </Field>
+            <Field label="Duration (days)">
+              <input className={inputClass} type="number" min="0" required value={durationDays} onChange={(e) => setDurationDays(e.target.value)} />
+            </Field>
+          </div>
+          <label className="flex items-center gap-2 text-xs font-medium text-gray-700">
+            <input type="checkbox" checked={addToExisting} onChange={(e) => setAddToExisting(e.target.checked)} />
+            Add to existing credits (current balance: {user.credits ?? 0}) instead of overwriting
+          </label>
+          <Field label="Admin Note (optional)">
+            <input className={inputClass} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Admin assigned" />
+          </Field>
+          <div className="flex justify-end gap-2 pt-2">
+            <button type="button" className={secondaryClass} onClick={onClose}>Cancel</button>
+            <button type="submit" className={buttonClass} disabled={saving}>
+              {saving && <LoaderCircle size={15} className="animate-spin" />}
+              Save
+            </button>
+          </div>
+        </form>
+      )}
+    </Modal>
+  );
 }
 
 function CasesTable({ items, selected, onToggle, onToggleAll, onEdit, onDelete }) { return <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white"><table className="w-full min-w-[700px] text-left text-sm"><thead className="bg-gray-50 text-xs uppercase text-gray-500"><tr><th className="w-10 px-4 py-3"><input type="checkbox" aria-label="Select cases" checked={items.length > 0 && items.every((item) => selected.includes(item._id))} onChange={(e) => onToggleAll(items, e.target.checked)} /></th>{['Case', 'Court', 'Citation', 'Updated', 'Actions'].map((x) => <th className="px-4 py-3" key={x}>{x}</th>)}</tr></thead><tbody className="divide-y divide-gray-100">{items.map((item) => <tr key={item._id}><td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${item.caseTitle}`} checked={selected.includes(item._id)} onChange={() => onToggle(item._id)} /></td><td className="max-w-sm px-4 py-3 font-semibold">{item.caseTitle}</td><td className="px-4 py-3">{item.courtName}</td><td className="px-4 py-3 text-gray-500">{item.citation || '—'}</td><td className="px-4 py-3 text-gray-500">{dateLabel(item.updatedAt)}</td><td className="px-4 py-3"><RowActions item={item} onEdit={onEdit} onDelete={onDelete} /></td></tr>)}</tbody></table>{!items.length && <Empty text="No legal cases found." />}</div>; }
@@ -312,7 +972,7 @@ function CaseForm({ value, onSubmit, onCancel, saving }) { return <form onSubmit
 function StatuteForm({ value, onSubmit, onCancel, saving }) { return <form onSubmit={onSubmit}><div className="grid gap-4 sm:grid-cols-2"><Field label="Act name *"><input name="actName" required defaultValue={value.actName || ''} className={inputClass} /></Field><Field label="Section / article *"><input name="sectionNumber" required defaultValue={value.sectionNumber || ''} className={inputClass} /></Field><Field label="Title"><input name="title" defaultValue={value.title || ''} className={inputClass} /></Field><Field label="Category"><input name="category" defaultValue={value.category || 'General'} className={inputClass} /></Field><Field label="Keywords (comma separated)" className="sm:col-span-2"><input name="keywords" defaultValue={(value.keywords || []).join(', ')} className={inputClass} /></Field><Field label="Section text *" className="sm:col-span-2"><textarea name="sectionText" required rows="7" defaultValue={value.sectionText || ''} className={inputClass} /></Field></div><FormActions onClose={onCancel} saving={saving} /></form>; }
 function DictionaryForm({ value, onSubmit, onCancel, saving }) { return <form onSubmit={onSubmit}><div className="grid gap-4 sm:grid-cols-2"><Field label="Legal term *"><input name="term" required defaultValue={value.term || ''} className={inputClass} /></Field><Field label="Category *"><select name="category" required defaultValue={value.category || 'General'} className={inputClass}>{['Criminal', 'Civil', 'Constitutional', 'Family', 'General'].map((category) => <option key={category}>{category}</option>)}</select></Field><Field label="English definition *" className="sm:col-span-2"><textarea name="englishDefinition" required rows="3" defaultValue={value.englishDefinition || ''} className={inputClass} /></Field><Field label="Urdu explanation *" className="sm:col-span-2"><textarea name="urduExplanation" required rows="4" dir="rtl" defaultValue={value.urduExplanation || ''} className={inputClass} /></Field><Field label="Example" className="sm:col-span-2"><textarea name="example" rows="2" defaultValue={value.example || ''} className={inputClass} /></Field><Field label="Related terms (separate with |)" className="sm:col-span-2"><input name="relatedTerms" defaultValue={(value.relatedTerms || []).join(' | ')} className={inputClass} /></Field></div><FormActions onClose={onCancel} saving={saving} /></form>; }
 function DraftTemplateForm({ value, onSubmit, onCancel, saving }) { return <form onSubmit={onSubmit}><div className="space-y-4"><Field label="Template name *"><input name="name" required maxLength="100" defaultValue={value.name || ''} className={inputClass} /></Field><Field label="Description"><input name="description" defaultValue={value.description || ''} className={inputClass} /></Field><Field label="Drafting instructions / scaffold *"><textarea name="scaffold" required rows="12" maxLength="12000" defaultValue={value.scaffold || ''} placeholder="Describe the required document structure, headings, clauses, and placeholders..." className={inputClass} /></Field><Field label="Availability"><select name="isActive" defaultValue={String(value.isActive !== false)} className={inputClass}><option value="true">Available to users</option><option value="false">Inactive</option></select></Field></div><FormActions onClose={onCancel} saving={saving} /></form>; }
-function PackageForm({ value, onSubmit, onCancel, saving }) { return <form onSubmit={onSubmit}><div className="grid gap-4 sm:grid-cols-2"><Field label="Package name *"><input name="name" required defaultValue={value.name || ''} className={inputClass} /></Field><Field label="Category"><select name="category" defaultValue={value.category || 'general'} className={inputClass}><option value="general">General</option><option value="advocate">Advocate</option><option value="lawyer">Lawyer</option><option value="legal_researcher">Legal researcher</option><option value="law_student">Law student</option><option value="law_firm">Law firm</option><option value="other">Other</option></select></Field><Field label="Credits / tokens *"><input name="credits" type="number" min="0" required defaultValue={value.credits ?? ''} className={inputClass} /></Field><Field label="Price *"><input name="price" type="number" min="0" step="0.01" required defaultValue={value.price ?? 0} className={inputClass} /></Field><Field label="Currency"><input name="currency" defaultValue={value.currency || 'PKR'} className={inputClass} /></Field><Field label="Billing period"><select name="billingPeriod" defaultValue={value.billingPeriod || 'month'} className={inputClass}><option value="month">Monthly</option><option value="year">Yearly</option><option value="one-time">One time</option></select></Field><Field label="Status"><select name="isActive" defaultValue={String(value.isActive !== false)} className={inputClass}><option value="true">Active</option><option value="false">Inactive</option></select></Field><Field label="Description" className="sm:col-span-2"><textarea name="description" rows="3" defaultValue={value.description || ''} className={inputClass} /></Field></div><FormActions onClose={onCancel} saving={saving} /></form>; }
+function PackageForm({ value, onSubmit, onCancel, saving }) { return <form onSubmit={onSubmit}><div className="grid gap-4 sm:grid-cols-2"><Field label="Package name *"><input name="name" required defaultValue={value.name || ''} className={inputClass} /></Field><Field label="Category"><select name="category" defaultValue={value.category || 'general'} className={inputClass}><option value="general">General</option><option value="advocate">Advocate</option><option value="lawyer">Lawyer</option><option value="legal_researcher">Legal researcher</option><option value="law_student">Law student</option><option value="law_firm">Law firm</option><option value="other">Other</option></select></Field><Field label="Credits / tokens *"><input name="credits" type="number" min="0" required defaultValue={value.credits ?? ''} className={inputClass} /></Field><Field label="Price *"><input name="price" type="number" min="0" step="0.01" required defaultValue={value.price ?? 0} className={inputClass} /></Field><Field label="Duration (days)"><input name="durationDays" type="number" min="0" defaultValue={value.durationDays ?? 30} className={inputClass} /></Field><Field label="Currency"><input name="currency" defaultValue={value.currency || 'PKR'} className={inputClass} /></Field><Field label="Billing period"><select name="billingPeriod" defaultValue={value.billingPeriod || 'month'} className={inputClass}><option value="month">Monthly</option><option value="year">Yearly</option><option value="one-time">One time</option></select></Field><Field label="Status"><select name="isActive" defaultValue={String(value.isActive !== false)} className={inputClass}><option value="true">Active</option><option value="false">Inactive</option></select></Field><Field label="Features (comma or newline separated)" className="sm:col-span-2"><textarea name="features" rows="2" defaultValue={(value.features || []).join('\n')} className={inputClass} /></Field><Field label="Description" className="sm:col-span-2"><textarea name="description" rows="2" defaultValue={value.description || ''} className={inputClass} /></Field></div><FormActions onClose={onCancel} saving={saving} /></form>; }
 
 function UserDetailsModal({ user, packages, onClose, onSave }) {
   const existingPackageId = user.subscriptionPackageId?._id || user.subscriptionPackageId || '';
@@ -337,7 +997,7 @@ function UserDetailsModal({ user, packages, onClose, onSave }) {
       <div className="rounded-xl border border-gray-200 bg-gray-50 p-4"><p className="text-xs text-gray-500">Full name</p><p className="mt-1 font-semibold">{user.fullName}</p></div>
       <div className="rounded-xl border border-gray-200 bg-gray-50 p-4"><p className="text-xs text-gray-500">Email address</p><p className="mt-1 break-all font-semibold">{user.email}</p></div>
       <div className="rounded-xl border border-gray-200 bg-gray-50 p-4"><p className="text-xs text-gray-500">Joined</p><p className="mt-1 font-semibold">{user.createdAt ? new Date(user.createdAt).toLocaleString() : '—'}</p></div>
-      <div className="rounded-xl border border-gray-200 bg-gray-50 p-4"><p className="text-xs text-gray-500">Access / credits</p><p className="mt-1 font-semibold">{user.role} · {user.isActive === false ? 'Suspended' : 'Active'} · {user.credits ?? 0} credits</p></div>
+      <div className="rounded-xl border border-gray-200 bg-gray-50 p-4"><p className="text-xs text-gray-500">Access / credits</p><p className="mt-1 font-semibold">{user.role} · {user.isActive === false ? 'Suspended' : 'Active'} · {user.credits ?? 0} credits · {user.casesCount ?? 0} cases</p></div>
       <div className="rounded-xl border border-gray-200 bg-gray-50 p-4"><p className="text-xs text-gray-500">Current package / expiry</p><p className="mt-1 font-semibold">{currentPackage?.name || user.subscriptionPackageName || 'Free'} · {expiryLabel(user.subscriptionEndsAt)}</p><p className="mt-1 text-xs text-gray-600">{currentPackage ? `${currentPackage.category || 'general'} · ${currentPackage.currency} ${Number(currentPackage.price).toLocaleString()} / ${currentPackage.billingPeriod}` : 'No paid package assigned'}</p></div>
       <div className="rounded-xl border border-gray-200 bg-gray-50 p-4"><p className="text-xs text-gray-500">Token / credit usage</p><p className="mt-1 font-semibold">{creditsUsed} used · {user.credits ?? 0} remaining</p><p className="mt-1 text-xs text-gray-600">Package allowance: {packageAllowance} credits</p></div>
     </div>

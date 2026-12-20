@@ -15,8 +15,8 @@ const userSchema = new mongoose.Schema(
       lowercase: true,
       trim: true,
       match: [
-        /^\w+([.-]?\w+)*@\w+([.-]?\w+)*(\.\w{2,3})+$/,
-        'Please add a valid email',
+        /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/,
+        'Please provide a valid email address',
       ],
     },
     password: {
@@ -31,8 +31,28 @@ const userSchema = new mongoose.Schema(
     },
     approvalStatus: {
       type: String,
-      enum: ['pending', 'approved', 'rejected'],
+      enum: ['pending_email', 'pending_approval', 'approved', 'rejected', 'pending'],
       default: 'approved',
+    },
+    emailVerified: {
+      type: Boolean,
+      default: false,
+    },
+    otp: {
+      type: String,
+      default: '',
+    },
+    otpExpiry: {
+      type: Date,
+      default: null,
+    },
+    otpCode: {
+      type: String,
+      default: '',
+    },
+    otpExpires: {
+      type: Date,
+      default: null,
     },
     profession: {
       type: String,
@@ -56,8 +76,8 @@ const userSchema = new mongoose.Schema(
     },
     subscriptionStatus: {
       type: String,
-      enum: ['free', 'active', 'expired', 'cancelled'],
-      default: 'free',
+      enum: ['none', 'free', 'active', 'expired', 'cancelled'],
+      default: 'none',
     },
     subscriptionStartedAt: {
       type: Date,
@@ -67,10 +87,16 @@ const userSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    subscription: {
+      plan: { type: String, default: 'Free' },
+      status: { type: String, enum: ['none', 'active', 'expired', 'cancelled'], default: 'none' },
+      startDate: { type: Date, default: null },
+      endDate: { type: Date, default: null },
+    },
     credits: {
       type: Number,
       default: 25,
-      min: 0,
+      min: -1,
     },
     creditsUsed: {
       type: Number,
@@ -90,8 +116,26 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: true,
     },
+    resetToken: {
+      type: String,
+      default: '',
+    },
+    resetTokenExpiry: {
+      type: Date,
+      default: null,
+    },
     resetPasswordToken: String,
     resetPasswordExpires: Date,
+    // Subscription & Credits fields
+    plan: {
+      type: String,
+      default: 'Freemium',
+      trim: true,
+    },
+    planExpiry: {
+      type: Date,
+      default: null,
+    },
   },
   {
     timestamps: true,

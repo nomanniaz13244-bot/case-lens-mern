@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import axios from 'axios';
 import ReactMarkdown from 'react-markdown';
+import { useAuth } from '../context/AuthContext';
 import NeuralMindMap from '../components/NeuralMindMap';
 import { ChevronLeft, Send, X, Maximize2, Minimize2, MessageSquare, Star } from 'lucide-react';
 
@@ -10,6 +11,7 @@ const getAuthToken = () => localStorage.getItem('case_lens_token') || localStora
 export default function CaseDetail() {
   const { caseId } = useParams();
   const navigate = useNavigate();
+  const { updateUser, refreshUser } = useAuth();
 
   const [caseData, setCaseData] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -86,8 +88,19 @@ export default function CaseDetail() {
         { caseId, question: userMsg },
         { headers: { Authorization: `Bearer ${token}` } }
       );
-      const aiText = res.data?.data?.answer || res.data?.answer || 'No response from AI.';
-      setChatHistory((prev) => [...prev, { role: 'ai', text: aiText }]);
+      const returnedMessages = res.data?.data?.messages;
+      if (Array.isArray(returnedMessages) && returnedMessages.length > 0) {
+        setChatHistory(returnedMessages);
+      } else {
+        const aiText = res.data?.data?.answer || res.data?.answer || 'No response from AI.';
+        const aiId = res.data?.data?.aiMessageId;
+        setChatHistory((prev) => [...prev, { _id: aiId, role: 'ai', text: aiText, isStarred: false }]);
+      }
+      const updatedCredits = res.data?.credits ?? res.data?.data?.credits;
+      if (typeof updatedCredits === 'number' && updateUser) {
+        updateUser({ credits: updatedCredits });
+      }
+      if (refreshUser) refreshUser();
     } catch (err) {
       setChatHistory((prev) => [...prev, { role: 'ai', text: 'Error connecting to AI.' }]);
     } finally {
@@ -95,18 +108,23 @@ export default function CaseDetail() {
     }
   };
 
-  const toggleStar = async (idx) => {
+  const toggleStar = async (msg, idx) => {
+    const messageId = msg?._id ?? idx;
     try {
       const token = getAuthToken();
-      await axios.patch(
-        `/api/ai/case-chat/${caseId}/star/${idx}`,
+      const res = await axios.patch(
+        `/api/ai/case-chat/${caseId}/star/${messageId}`,
         {},
         { headers: { Authorization: `Bearer ${token}` } }
       );
+      const nextStarred = res.data?.data?.isStarred;
       setChatHistory((prev) =>
-        prev.map((msg, i) =>
-          i === idx ? { ...msg, isStarred: !msg.isStarred } : msg
-        )
+        prev.map((item, i) => {
+          const matches = msg?._id ? item._id === msg._id : i === idx;
+          return matches
+            ? { ...item, isStarred: typeof nextStarred === 'boolean' ? nextStarred : !item.isStarred }
+            : item;
+        })
       );
     } catch (err) {
       console.error('Failed to toggle star:', err);
@@ -131,21 +149,23 @@ export default function CaseDetail() {
     'Legal Issues': {
       title: 'Legal Issues',
       items: Array.isArray(caseData?.legalIssues)
-        ? caseData.legalIssues
+        ? caseData?.legalIssues
         : [caseData?.legalIssues || 'No issues available.'],
     },
     'Laws & Case Law': {
       title: 'Laws & Case Law',
-      text: Array.isArray(caseData?.lawsApplied)
+      text: Array.isArray(caseData?.lawsApplied) && caseData?.lawsApplied?.length
         ? caseData.lawsApplied.join(', ')
-        : caseData?.lawsApplied || 'No laws available.',
+        : Array.isArray(caseData?.legalLaws) && caseData?.legalLaws?.length
+          ? caseData.legalLaws.join(', ')
+          : caseData?.lawsApplied || caseData?.caseLaws || 'No laws available.',
     },
     'Precedent Comparison': { title: 'Precedent Comparison', text: caseData?.precedentComparison || 'No comparison available.' },
     'Supporting/Contradicting': { title: 'Supporting/Contradicting', text: caseData?.supportingContradicting || 'No data available.' },
     'Opposing Arguments': { title: 'Opposing Arguments', text: caseData?.opposingArguments || 'No arguments available.' },
   };
 
-  const activeContent = tabContent[activeTab];
+  const activeContent = tabContent[activeTab] || { title: activeTab, text: 'No details available.' };
 
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
@@ -271,7 +291,7 @@ export default function CaseDetail() {
 
                     {isAI && (
                       <button
-                        onClick={() => toggleStar(idx)}
+                        onClick={() => toggleStar(msg, idx)}
                         className="absolute -right-2 -top-2 p-1 rounded-full bg-white border border-gray-200 shadow-sm hover:scale-110 transition-transform"
                         title={isStarred ? 'Unstar' : 'Star message'}
                       >

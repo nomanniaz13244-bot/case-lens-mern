@@ -1,0 +1,84 @@
+[28D0:2D5C][2026-12-10T19:40:54]i001: Burn v3.14.1.8722, Windows v10.0 (Build 26300: Service Pack 0), path: C:\WINDOWS\Temp\{B8DD9DFF-C5DC-44A3-A0C1-BC327CC716E2}\.cr\VC_redist.x64.exe
+[28D0:2D5C][2026-12-10T19:40:54]i009: Command Line: '-burn.clean.room=C:\ProgramData\Microsoft\VisualStudio\Packages\Microsoft.VisualCpp.Redist.14.Latest,version=14.52.37029,chip=x64\VC_redist.x64.exe -burn.filehandle.attached=600 -burn.filehandle.self=780 /q /norestart /log C:\Users\SUN RISE\AppData\Local\Temp\dd_setup_20261210185533_123_Microsoft.VisualCpp.Redist.14.Latest.log'
+[28D0:2D5C][2026-12-10T19:40:54]i000: Setting string variable 'WixBundleOriginalSource' to value 'C:\ProgramData\Microsoft\VisualStudio\Packages\Microsoft.VisualCpp.Redist.14.Latest,version=14.52.37029,chip=x64\VC_redist.x64.exe'
+[28D0:2D5C][2026-12-10T19:40:54]i000: Setting string variable 'WixBundleOriginalSourceFolder' to value 'C:\ProgramData\Microsoft\VisualStudio\Packages\Microsoft.VisualCpp.Redist.14.Latest,version=14.52.37029,chip=x64\'
+[28D0:2D5C][2026-12-10T19:40:54]i000: Setting string variable 'WixBundleLog' to value 'C:\Users\SUN'
+[28D0:2D5C][2026-12-10T19:40:54]i000: Setting string variable 'WixBundleName' to value 'Microsoft Visual C++ v14 Redistributable (x64) - 14.52.37029'
+[28D0:2D5C][2026-12-10T19:40:54]i000: Setting string variable 'WixBundleManufacturer' to value 'Microsoft Corporation'
+[28D0:12A0][2026-12-10T19:40:54]i000: Setting version variable 'WixBundleFileVersion' to value '14.52.37029.0'
+[28D0:2D5C][2026-12-10T19:40:54]i100: Detect begin, 3 packages
+[28D0:2D5C][2026-12-10T19:40:54]i000: Setting string variable 'Arm64_Check' to value 'AMD64'
+[28D0:2D5C][2026-12-10T19:40:54]i102: Detected related bundle: {0e3bb569-69d6-4c34-bff9-c2f81db5e5f0}, type: Upgrade, scope: PerMachine, version: 14.51.36247.0, operation: MajorUpgrade
+[28D0:2D5C][2026-12-10T19:40:54]i103: Detected related package: {931A2CF0-2404-45EA-82F5-345735AE6A90}, scope: PerMachine, version: 14.51.36247.0, language: 0 operation: MajorUpgrade
+[28D0:2D5C][2026-12-10T19:40:54]i103: Detected related package: {6FA797CF-6B76-4B6D-87EE-768F92008720}, scope: PerMachine, version: 14.51.36247.0, language: 0 operation: MajorUpgrade
+[28D0:2D5C][2026-12-10T19:40:54]i103: Detected related package: {931A2CF0-2404-45EA-82F5-345735AE6A90}, scope: PerMachine, version: 14.51.36247.0, language: 0 operation: MajorUpgrade
+[28D0:2D5C][2026-12-10T19:40:54]i103: Detected related package: {6FA797CF-6B76-4B6D-87EE-768F92008720}, scope: PerMachine, version: 14.51.36247.0, language: 0 operation: MajorUpgrade
+[28D0:2D5C][2026-12-10T19:40:54]i101: Detected package: vcRuntimeMinimum_x64, state: Absent, cached: None
+[28D0:2D5C][2026-12-10T19:40:54]i101: Detected package: vcRuntimeAdditional_x64, state: Absent, cached: None
+[28D0:2D5C][2026-12-10T19:40:54]i101: Detected package: vcRuntime_arm64, state: Absent, cached: None
+[28D0:2D5C][2026-12-10T19:40:54]i052: Condition 'VersionNT >= v6.3' evaluates to true.
+[28D0:2D5C][2026-12-10T19:40:54]i199: Detect complete, result: 0x0
+[28D0:2D5C][2026-12-10T19:40:54]i200: Plan begin, 3 packages, action: Install
+[28D0:2D5C][2026-12-10T19:40:54]i052: Condition '(VersionNT64) AND NOT (Arm64_Check = "ARM64")' evaluates to true.
+[28D0:2D5C][2026-12-10T19:40:54]i000: Setting string variable 'WixBundleRollbackLog_vcRuntimeMinimum_x64' to value 'C:\Users\SUN_000_vcRuntimeMinimum_x64_rollback.log'
+[28D0:2D5C][2026-12-10T19:40:54]i000: Setting string variable 'WixBundleLog_vcRuntimeMinimum_x64' to value 'C:\Users\SUN_000_vcRuntimeMinimum_x64.log'
+[28D0:2D5C][2026-12-10T19:40:54]i052: Condition '(VersionNT64) AND NOT (Arm64_Check = "ARM64")' evaluates to true.
+[28D0:2D5C][2026-12-10T19:40:54]i000: Setting string variable 'WixBundleRollbackLog_vcRuntimeAdditional_x64' to value 'C:\Users\SUN_001_vcRuntimeAdditional_x64_rollback.log'
+[28D0:2D5C][2026-12-10T19:40:54]i000: Setting string variable 'WixBundleLog_vcRuntimeAdditional_x64' to value 'C:\Users\SUN_001_vcRuntimeAdditional_x64.log'
+[28D0:2D5C][2026-12-10T19:40:54]i052: Condition 'Arm64_Check = "ARM64"' evaluates to false.
+[28D0:2D5C][2026-12-10T19:40:54]i201: Planned package: vcRuntimeMinimum_x64, state: Absent, default requested: Present, ba requested: Present, execute: Install, rollback: Uninstall, cache: Yes, uncache: No, dependency: Register
+[28D0:2D5C][2026-12-10T19:40:54]i201: Planned package: vcRuntimeAdditional_x64, state: Absent, default requested: Present, ba requested: Present, execute: Install, rollback: Uninstall, cache: Yes, uncache: No, dependency: Register
+[28D0:2D5C][2026-12-10T19:40:54]i201: Planned package: vcRuntime_arm64, state: Absent, default requested: Absent, ba requested: Absent, execute: None, rollback: None, cache: No, uncache: No, dependency: None
+[28D0:2D5C][2026-12-10T19:40:54]i207: Planned related bundle: {0e3bb569-69d6-4c34-bff9-c2f81db5e5f0}, type: Upgrade, default requested: Absent, ba requested: Absent, execute: Uninstall, rollback: Install, dependency: None
+[28D0:2D5C][2026-12-10T19:40:54]i299: Plan complete, result: 0x0
+[28D0:2D5C][2026-12-10T19:40:54]i300: Apply begin
+[28D0:2D5C][2026-12-10T19:40:54]i010: Launching elevated engine process.
+[28D0:2D5C][2026-12-10T19:40:54]i011: Launched elevated engine process.
+[28D0:2D5C][2026-12-10T19:40:54]i012: Connected to elevated engine.
+[2420:26E8][2026-12-10T19:40:54]i358: Pausing automatic updates.
+[2420:26E8][2026-12-10T19:40:54]i359: Paused automatic updates.
+[2420:26E8][2026-12-10T19:40:54]i360: Creating a system restore point.
+[2420:26E8][2026-12-10T19:40:54]w363: Could not create system restore point, error: 0x80070422. Continuing...
+[2420:26E8][2026-12-10T19:40:54]i370: Session begin, registration key: SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{be2c4202-8de2-4274-95c7-ef71b2bfdcad}, options: 0x7, disable resume: No
+[2420:26E8][2026-12-10T19:40:54]i000: Caching bundle from: 'C:\WINDOWS\Temp\{444B6801-F21A-4BFA-AD7C-CE4242B6971B}\.be\VC_redist.x64.exe' to: 'C:\ProgramData\Package Cache\{be2c4202-8de2-4274-95c7-ef71b2bfdcad}\VC_redist.x64.exe'
+[2420:26E8][2026-12-10T19:40:54]i320: Registering bundle dependency provider: VC,redist.x64,amd64,14.52,bundle, version: 14.52.37029.0
+[2420:26E8][2026-12-10T19:40:54]i371: Updating session, registration key: SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{be2c4202-8de2-4274-95c7-ef71b2bfdcad}, resume: Active, restart initiated: No, disable resume: No
+[2420:52BC][2026-12-10T19:40:55]i305: Verified acquired payload: vcRuntimeMinimum_x64 at path: C:\ProgramData\Package Cache\.unverified\vcRuntimeMinimum_x64, moving to: C:\ProgramData\Package Cache\{B3040AC3-4248-4745-83E9-DD2B95B3CF73}v14.52.37029\packages\vcRuntimeMinimum_amd64\vc_runtimeMinimum_x64.msi.
+[2420:52BC][2026-12-10T19:40:55]i305: Verified acquired payload: cab5046A8AB272BF37297BB7928664C9503 at path: C:\ProgramData\Package Cache\.unverified\cab5046A8AB272BF37297BB7928664C9503, moving to: C:\ProgramData\Package Cache\{B3040AC3-4248-4745-83E9-DD2B95B3CF73}v14.52.37029\packages\vcRuntimeMinimum_amd64\cab1.cab.
+[2420:52BC][2026-12-10T19:40:55]i305: Verified acquired payload: vcRuntimeAdditional_x64 at path: C:\ProgramData\Package Cache\.unverified\vcRuntimeAdditional_x64, moving to: C:\ProgramData\Package Cache\{24486C0E-319F-4DF7-A234-5F6B153E4846}v14.52.37029\packages\vcRuntimeAdditional_amd64\vc_runtimeAdditional_x64.msi.
+[2420:52BC][2026-12-10T19:40:55]i305: Verified acquired payload: cab2C04DDC374BD96EB5C8EB8208F2C7C92 at path: C:\ProgramData\Package Cache\.unverified\cab2C04DDC374BD96EB5C8EB8208F2C7C92, moving to: C:\ProgramData\Package Cache\{24486C0E-319F-4DF7-A234-5F6B153E4846}v14.52.37029\packages\vcRuntimeAdditional_amd64\cab1.cab.
+[2420:26E8][2026-12-10T19:40:55]i301: Applying execute package: vcRuntimeMinimum_x64, action: Install, path: C:\ProgramData\Package Cache\{B3040AC3-4248-4745-83E9-DD2B95B3CF73}v14.52.37029\packages\vcRuntimeMinimum_amd64\vc_runtimeMinimum_x64.msi, arguments: ' MSIFASTINSTALL="7" NOVSUI="1"'
+[28D0:2D5C][2026-12-10T19:41:09]i319: Applied execute package: vcRuntimeMinimum_x64, result: 0x0, restart: Required
+[2420:26E8][2026-12-10T19:41:09]i325: Registering dependency: {be2c4202-8de2-4274-95c7-ef71b2bfdcad} on package provider: Microsoft.VS.VC_RuntimeMinimumVSU_amd64,v14, package: vcRuntimeMinimum_x64
+[2420:26E8][2026-12-10T19:41:09]i301: Applying execute package: vcRuntimeAdditional_x64, action: Install, path: C:\ProgramData\Package Cache\{24486C0E-319F-4DF7-A234-5F6B153E4846}v14.52.37029\packages\vcRuntimeAdditional_amd64\vc_runtimeAdditional_x64.msi, arguments: ' MSIFASTINSTALL="7" NOVSUI="1"'
+[28D0:2D5C][2026-12-10T19:41:12]i319: Applied execute package: vcRuntimeAdditional_x64, result: 0x0, restart: None
+[2420:26E8][2026-12-10T19:41:12]i325: Registering dependency: {be2c4202-8de2-4274-95c7-ef71b2bfdcad} on package provider: Microsoft.VS.VC_RuntimeAdditionalVSU_amd64,v14, package: vcRuntimeAdditional_x64
+[2420:26E8][2026-12-10T19:41:12]i301: Applying execute package: {0e3bb569-69d6-4c34-bff9-c2f81db5e5f0}, action: Uninstall, path: C:\ProgramData\Package Cache\{0e3bb569-69d6-4c34-bff9-c2f81db5e5f0}\VC_redist.x64.exe, arguments: '"C:\ProgramData\Package Cache\{0e3bb569-69d6-4c34-bff9-c2f81db5e5f0}\VC_redist.x64.exe" -uninstall -quiet -burn.related.upgrade -burn.ancestors={be2c4202-8de2-4274-95c7-ef71b2bfdcad} -burn.filehandle.self=1112'
+[28D0:2D5C][2026-12-10T19:41:13]i319: Applied execute package: {0e3bb569-69d6-4c34-bff9-c2f81db5e5f0}, result: 0x0, restart: None
+[2420:26E8][2026-12-10T19:41:13]i372: Session end, registration key: SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{be2c4202-8de2-4274-95c7-ef71b2bfdcad}, resume: ARP, restart: Required, disable resume: No
+[2420:26E8][2026-12-10T19:41:13]i371: Updating session, registration key: SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\{be2c4202-8de2-4274-95c7-ef71b2bfdcad}, resume: ARP, restart initiated: No, disable resume: No
+[28D0:2D5C][2026-12-10T19:41:13]i399: Apply complete, result: 0x0, restart: Required, ba requested restart:  No
+[28D0:2D5C][2026-12-10T19:41:13]i500: Shutting down, exit code: 0xbc2
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: Arm64_Check = AMD64
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: VersionNT = 10.0.0.0
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: VersionNT64 = 10.0.0.0
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleAction = 5
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleElevated = 1
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleFileVersion = 14.52.37029.0
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleInstalled = 0
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleLog = C:\Users\SUN
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleLog_vcRuntimeAdditional_x64 = C:\Users\SUN_001_vcRuntimeAdditional_x64.log
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleLog_vcRuntimeMinimum_x64 = C:\Users\SUN_000_vcRuntimeMinimum_x64.log
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleManufacturer = Microsoft Corporation
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleName = Microsoft Visual C++ v14 Redistributable (x64) - 14.52.37029
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleOriginalSource = C:\ProgramData\Microsoft\VisualStudio\Packages\Microsoft.VisualCpp.Redist.14.Latest,version=14.52.37029,chip=x64\VC_redist.x64.exe
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleOriginalSourceFolder = C:\ProgramData\Microsoft\VisualStudio\Packages\Microsoft.VisualCpp.Redist.14.Latest,version=14.52.37029,chip=x64\
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleProviderKey = VC,redist.x64,amd64,14.52,bundle
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleRollbackLog_vcRuntimeAdditional_x64 = C:\Users\SUN_001_vcRuntimeAdditional_x64_rollback.log
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleRollbackLog_vcRuntimeMinimum_x64 = C:\Users\SUN_000_vcRuntimeMinimum_x64_rollback.log
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleSourceProcessFolder = C:\ProgramData\Microsoft\VisualStudio\Packages\Microsoft.VisualCpp.Redist.14.Latest,version=14.52.37029,chip=x64\
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleSourceProcessPath = C:\ProgramData\Microsoft\VisualStudio\Packages\Microsoft.VisualCpp.Redist.14.Latest,version=14.52.37029,chip=x64\VC_redist.x64.exe
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleTag = 
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleUILevel = 2
+[28D0:2D5C][2026-12-10T19:41:13]i410: Variable: WixBundleVersion = 14.52.37029.0
+[28D0:2D5C][2026-12-10T19:41:13]i007: Exit code: 0xbc2, restarting: No

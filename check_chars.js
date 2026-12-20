@@ -1,0 +1,10 @@
+const fs = require('fs');
+const c = fs.readFileSync('./controllers/aiController.js', 'utf8');
+const lines = c.split('\n');
+console.log('Total lines:', lines.length);
+console.log('Last line index:', lines.length - 1);
+console.log('Last line JSON:', JSON.stringify(lines[lines.length - 1]));
+console.log('Second-to-last line JSON:', JSON.stringify(lines[lines.length - 2]));
+console.log('Char code at length-1:', c.charCodeAt(c.length - 1));
+console.log('Char code at length-2:', c.charCodeAt(c.length - 2));
+console.log('Char code at length-3:', c.charCodeAt(c.length - 3));

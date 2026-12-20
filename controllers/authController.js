@@ -1,11 +1,15 @@
+const crypto = require('crypto');
 const jwt = require('jsonwebtoken');
 const mongoose = require('mongoose');
 const User = require('../models/User');
 const bcrypt = require('bcryptjs');
+const { sendOtpEmail, sendResetPasswordEmail } = require('../services/emailService');
+
+const resendCooldowns = new Map();
 
 // Helper to generate JWT Token
-const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET, {
+const generateToken = (id, role) => {
+  return jwt.sign({ id, role }, process.env.JWT_SECRET, {
     expiresIn: '30d',
   });
 };
@@ -28,74 +32,99 @@ const comparePasswords = async (entered, stored) => {
   return entered === stored;
 };
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
 // ─── Register a new user ───────────────────────────────────────────────────
-// @desc    Register a new user
+// @desc    Register a new user (role hardcoded to 'user' — prevents role escalation)
 // @route   POST /api/auth/register
 // @access  Public
 const register = async (req, res) => {
   try {
-    const { fullName, email, password, profession, organization } = req.body;
+    console.log('REGISTER INPUT:', { fullName: req.body.fullName, email: req.body.email, hasPassword: !!req.body.password });
 
-    console.log('Register Payload:', req.body);
+    const { fullName, password } = req.body;
 
-    if (!fullName || !email || !password) {
+    const cleanEmail = (email || '').trim().toLowerCase();
+
+    if (!fullName || !cleanEmail || !password) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide full name, email, and password',
+        message: 'Please provide full name, email, and password.',
       });
     }
 
-    if (password.length < 6) {
+    if (!EMAIL_REGEX.test(cleanEmail)) {
       return res.status(400).json({
         success: false,
-        message: 'Password must be at least 6 characters long',
+        message: 'Please provide a valid email address.',
       });
     }
 
-    // Jawad: Validate profession if provided
+    if (String(password).length < 6) {
+      return res.status(400).json({
+        success: false,
+        message: 'Password must be at least 6 characters long.',
+      });
+    }
+
     const professions = ['advocate', 'lawyer', 'legal_researcher', 'law_student', 'law_firm', 'other'];
     if (profession && !professions.includes(profession)) {
       return res.status(400).json({ success: false, message: 'Please choose a valid profession.' });
     }
 
-    // Check if user already exists (MongoDB or In-Memory)
-    const normalizedEmail = email.toLowerCase().trim();
     const dbReady = mongoose.connection.readyState === 1;
 
     if (dbReady) {
-      const existingUser = await User.findOne({ email: normalizedEmail });
-      if (existingUser) {
-        return res.status(400).json({
-          success: false,
-          message: 'User already exists with this email address',
-        });
+      let user = await User.findOne({ email: cleanEmail });
+      const otp = Math.floor(100000 + Math.random() * 900000).toString();
+      const hashedOtp = await bcrypt.hash(otp, 10);
+      const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
+
+      if (user) {
+        if (!user.emailVerified) {
+          user.otp = hashedOtp;
+          user.otpExpiry = otpExpiry;
+          await user.save();
+          const emailResult = await sendOtpEmail({ to: cleanEmail, fullName: fullName.trim(), otp });
+          const devOtp = (process.env.NODE_ENV !== 'production' || emailResult.devFallback) ? otp : undefined;
+          return res.status(200).json({
+            success: true,
+            requiresOtp: true,
+            email: cleanEmail,
+            message: 'OTP resent. Please verify.',
+            ...(devOtp ? { devOtp } : {}),
+          });
+        }
+        return res.status(400).json({ success: false, message: 'User already exists.' });
       }
 
-      const user = await User.create({
+      user = await User.create({
         fullName: fullName.trim(),
-        email: normalizedEmail,
-        password, // In production use bcrypt.hash, but fallback stores plain
-        role: ['user', 'admin'].includes(role) ? role : 'user',
-        credits: 25,
+        email: cleanEmail,
+        password,
+        profession: 'other',
+        emailVerified: false,
+        isActive: true,
+        approvalStatus: 'approved',
+        role: 'user',
+        credits: 0,
+        subscriptionStatus: 'none',
+        subscription: { plan: 'Free', status: 'none', startDate: null, endDate: null },
+        otp: hashedOtp,
+        otpExpiry,
       });
 
-      const token = generateToken(user._id);
+      const emailResult = await sendOtpEmail({ to: cleanEmail, fullName: fullName.trim(), otp });
+      const devOtp = (process.env.NODE_ENV !== 'production' || emailResult.devFallback) ? otp : undefined;
 
       return res.status(201).json({
         success: true,
-        message: 'Account registered successfully',
-        token,
-        user: {
-          _id: user._id,
-          fullName: user.fullName,
-          email: user.email,
-          role: user.role,
-          credits: user.credits,
-        },
+        message: 'OTP sent to your email. Please verify.',
+        ...(process.env.NODE_ENV !== 'production' ? { devOtp: otp } : {}),
       });
     }
 
-    const existingUser = findUserByEmail(normalizedEmail);
+    const existingUser = findUserByEmail(cleanEmail);
     if (existingUser) {
       return res.status(400).json({
         success: false,
@@ -103,42 +132,148 @@ const register = async (req, res) => {
       });
     }
 
-    const user = {
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const hashedOtp = await bcrypt.hash(otp, 10);
+    const memUser = {
       _id: new mongoose.Types.ObjectId().toString(),
       fullName: fullName.trim(),
-      email: normalizedEmail,
+      email: cleanEmail,
       password: await hashPassword(password),
-      role: ['user', 'admin'].includes(role) ? role : 'user',
-      approvalStatus: 'pending',
-      profession: profession || 'other',
-      organization: String(organization || '').trim(),
-      credits: 25,
+      role: 'user',
+      emailVerified: false,
+      approvalStatus: 'approved',
+      isActive: true,
+      profession: 'other',
+      credits: 0,
+      otp: hashedOtp,
+      otpExpiry: new Date(Date.now() + 10 * 60 * 1000),
+      subscriptionStatus: 'none',
+      subscription: { plan: 'Free', status: 'none', startDate: null, endDate: null },
       resetPasswordToken: '',
       resetPasswordExpires: null,
       createdAt: new Date(),
     };
-    inMemoryUsers.push(user);
+    inMemoryUsers.push(memUser);
+    await sendOtpEmail({ to: cleanEmail, fullName: fullName.trim(), otp });
 
     return res.status(201).json({
       success: true,
-      message: 'Registration submitted. Your account is waiting for administrator approval.',
-      user: {
-        _id: user._id,
-        fullName: user.fullName,
-        email: user.email,
-        role: user.role,
-        approvalStatus: user.approvalStatus,
-        profession: user.profession,
-        organization: user.organization,
-        credits: user.credits,
-      },
+      message: 'OTP sent to your email. Please verify.',
+      devOtp: process.env.NODE_ENV !== 'production' ? otp : undefined,
     });
   } catch (error) {
-    console.error('Register Error:', error);
-    return res.status(500).json({
-      success: false,
-      message: error.message || 'Server error during registration',
+    console.error('REGISTER ERROR:', error.stack || error.message);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// ─── Verify Email OTP ───────────────────────────────────────────────────────
+const verifyOtp = async (req, res) => {
+  try {
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const otp = String(req.body?.otp || '').trim();
+    if (!cleanEmail || !otp) {
+      return res.status(400).json({ success: false, message: 'Email and OTP code are required.' });
+    }
+
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid email address.' });
+    }
+
+    const dbReady = mongoose.connection.readyState === 1;
+    const user = dbReady ? await User.findOne({ email: cleanEmail }) : findUserByEmail(cleanEmail);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+    if (user.emailVerified) {
+      return res.status(200).json({
+        success: true,
+        approvalStatus: user.approvalStatus,
+        message: 'Email already verified. You can now login.',
+      });
+    }
+    if (!user.otp || !user.otpExpiry) {
+      return res.status(400).json({ success: false, message: 'No OTP requested.' });
+    }
+    if (new Date(user.otpExpiry).getTime() < Date.now()) {
+      return res.status(400).json({ success: false, message: 'OTP expired. Please request a new one.' });
+    }
+
+    const match = await bcrypt.compare(otp, user.otp);
+    if (!match) {
+      return res.status(400).json({ success: false, message: 'Invalid OTP.' });
+    }
+
+    user.emailVerified = true;
+    user.otp = undefined;
+    user.otpExpiry = undefined;
+    user.otpCode = undefined;
+    user.otpExpires = undefined;
+    if ((user.credits ?? 0) === 0) {
+      user.credits = 25;
+    }
+    if (dbReady) await user.save();
+
+    return res.status(200).json({
+      success: true,
+      emailVerified: true,
+      approvalStatus: user.approvalStatus,
+      message: 'Email verified. You can now login.',
     });
+  } catch (error) {
+    console.error('AUTH ERROR:', error.stack || error.message);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// ─── Resend Email OTP ───────────────────────────────────────────────────────
+const resendOtp = async (req, res) => {
+  try {
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    if (!cleanEmail) {
+      return res.status(400).json({ success: false, message: 'Email is required.' });
+    }
+
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid email address.' });
+    }
+
+    const dbReady = mongoose.connection.readyState === 1;
+    const user = dbReady ? await User.findOne({ email: cleanEmail }) : findUserByEmail(cleanEmail);
+    if (!user) {
+      return res.status(404).json({ success: false, message: 'User not found.' });
+    }
+    if (user.emailVerified) {
+      return res.status(400).json({ success: false, message: 'Already verified.' });
+    }
+
+    const lastSent = resendCooldowns.get(cleanEmail) || 0;
+    const remainingSec = Math.ceil((30000 - (Date.now() - lastSent)) / 1000);
+    if (remainingSec > 0) {
+      return res.status(429).json({
+        success: false,
+        message: `Please wait ${remainingSec}s before requesting another OTP.`,
+      });
+    }
+
+    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const hashedOtp = await bcrypt.hash(otp, 10);
+    const otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
+    user.otp = hashedOtp;
+    user.otpExpiry = otpExpiry;
+    if (dbReady) await user.save();
+
+    resendCooldowns.set(cleanEmail, Date.now());
+    const emailResult = await sendOtpEmail({ to: cleanEmail, fullName: user.fullName, otp });
+    const devOtp = (process.env.NODE_ENV !== 'production' || emailResult.devFallback) ? otp : undefined;
+    return res.status(200).json({
+      success: true,
+      message: 'OTP resent.',
+      ...(devOtp ? { devOtp } : {}),
+    });
+  } catch (error) {
+    console.error('AUTH ERROR:', error.stack || error.message);
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -148,71 +283,89 @@ const register = async (req, res) => {
 // @access  Public
 const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const cleanEmail = String(req.body?.email || '').trim().toLowerCase();
+    const password = req.body?.password;
 
-    console.log('Login Payload:', req.body);
-
-    if (!email || !password) {
+    if (!cleanEmail || !password) {
       return res.status(400).json({
         success: false,
-        message: 'Please provide email and password',
+        message: 'Please provide email and password.',
       });
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
+    if (!EMAIL_REGEX.test(cleanEmail)) {
+      return res.status(400).json({
+        success: false,
+        message: 'Please provide a valid email address.',
+      });
+    }
+
     const dbReady = mongoose.connection.readyState === 1;
-    let user;
+    let user = null;
     let isMatch = false;
 
     if (dbReady) {
-      user = await User.findOne({ email: normalizedEmail });
+      user = await User.findOne({ email: cleanEmail }).lean();
       if (user) {
-        isMatch = await comparePasswords(password, user.password);
+        isMatch = await bcrypt.compare(password, user.password);
       }
     } else {
-      user = findUserByEmail(normalizedEmail);
+      user = findUserByEmail(cleanEmail);
       if (user) {
         isMatch = await comparePasswords(password, user.password);
       }
     }
 
     if (!user || !isMatch) {
-      return res.status(401).json({
+      return res.status(400).json({
         success: false,
-        message: 'Invalid email or password',
+        message: 'Invalid credentials.',
       });
     }
 
-    if (user.approvalStatus === 'pending') {
-      return res.status(403).json({ success: false, approvalStatus: 'pending', message: 'Your account is waiting for administrator approval.' });
-    }
-    if (user.approvalStatus === 'rejected') {
-      return res.status(403).json({ success: false, approvalStatus: 'rejected', message: 'Your registration was not approved. Please contact an administrator.' });
+    if (user.emailVerified === false) {
+      return res.status(403).json({
+        success: false,
+        needsVerification: true,
+        email: cleanEmail,
+        message: 'Please verify your email first. Check your inbox for the OTP.',
+      });
     }
 
-    const token = generateToken(user._id);
+    if (user.isActive === false) {
+      return res.status(403).json({ success: false, message: 'Account suspended.' });
+    }
+
+    const token = generateToken(user._id, user.role);
 
     return res.status(200).json({
       success: true,
       message: 'Logged in successfully',
       token,
       user: {
+        id: user._id,
         _id: user._id,
         fullName: user.fullName,
         email: user.email,
         role: user.role,
+        isActive: user.isActive !== false,
+        emailVerified: user.emailVerified !== false,
         approvalStatus: user.approvalStatus || 'approved',
         profession: user.profession,
         organization: user.organization,
-        credits: user.credits,
+        credits: user.credits ?? 0,
+        plan: user.plan || 'Free',
+        subscription: user.subscription || {
+          plan: user.plan || 'Free',
+          status: user.subscriptionStatus === 'active' ? 'active' : 'none',
+          startDate: user.subscriptionStartedAt || null,
+          endDate: user.subscriptionEndsAt || null,
+        },
       },
     });
   } catch (error) {
-    console.error('Login Error:', error);
-    return res.status(500).json({
-      success: false,
-      message: error.message || 'Server error during login',
-    });
+    console.error('AUTH ERROR:', error.stack || error.message);
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 
@@ -247,14 +400,25 @@ const getMe = async (req, res) => {
     return res.status(200).json({
       success: true,
       user: {
+        id: user._id,
         _id: user._id,
         fullName: user.fullName,
         email: user.email,
         role: user.role,
+        isActive: user.isActive !== false,
+        emailVerified: user.emailVerified !== false,
         approvalStatus: user.approvalStatus || 'approved',
         profession: user.profession,
         organization: user.organization,
-        credits: user.credits,
+        credits: user.credits ?? 0,
+        plan: user.plan || 'Free',
+        planExpiry: user.planExpiry || null,
+        subscription: user.subscription || {
+          plan: user.plan || 'Free',
+          status: user.subscriptionStatus === 'active' ? 'active' : 'none',
+          startDate: user.subscriptionStartedAt || null,
+          endDate: user.subscriptionEndsAt || null,
+        },
         subscriptionPackageName: user.subscriptionPackageName,
         subscriptionStatus: user.subscriptionStatus,
         subscriptionStartedAt: user.subscriptionStartedAt,
@@ -277,7 +441,7 @@ const getMe = async (req, res) => {
 // @access  Public
 const forgotPassword = async (req, res) => {
   try {
-    const { email } = req.body;
+    const { email } = req.body || {};
 
     if (!email) {
       return res.status(400).json({
@@ -286,37 +450,38 @@ const forgotPassword = async (req, res) => {
       });
     }
 
-    const normalizedEmail = email.toLowerCase().trim();
+    const normalizedEmail = (email || '').trim().toLowerCase();
+    // Validate email format
+    if (!EMAIL_REGEX.test(normalizedEmail)) {
+      return res.status(400).json({ success: false, message: 'Please provide a valid email address' });
+    }
 
     const dbReady = mongoose.connection.readyState === 1;
-    let user;
+    const user = dbReady
+      ? await User.findOne({ email: normalizedEmail })
+      : inMemoryUsers.find((u) => u.email === normalizedEmail);
 
-    if (dbReady) {
-      user = await User.findOne({ email: normalizedEmail });
-    } else {
-      // In-memory fallback: simple email match
-      user = inMemoryUsers.find((u) => u.email === normalizedEmail);
+    if (user) {
+      const rawToken = crypto.randomBytes(32).toString('hex');
+      const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex');
+      const expiry = new Date(Date.now() + 60 * 60 * 1000); // 1 hour
+
+      user.resetToken = hashedToken;
+      user.resetTokenExpiry = expiry;
+      user.resetPasswordToken = hashedToken;
+      user.resetPasswordExpires = expiry;
+      if (dbReady) {
+        await user.save({ validateBeforeSave: false });
+      }
+
+      const frontendBase = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/+$/, '');
+      const resetUrl = `${frontendBase}/reset-password/${rawToken}`;
+      await sendResetPasswordEmail({ to: normalizedEmail, fullName: user.fullName, resetUrl });
     }
-
-    if (!user) {
-      return res.status(404).json({
-        success: false,
-        message: 'No account with that email address exists.',
-      });
-    }
-
-    // Generate reset token
-    const resetToken = user.createPasswordResetToken();
-    await user.save({ validateBeforeSave: false });
-
-    // In a real app, you would send an email here using nodemailer
-    // For now, we'll return the reset token (normally this would be sent via email)
-    const resetUrl = `${process.env.FRONTEND_URL}/reset-password/${resetToken}`;
 
     return res.status(200).json({
       success: true,
-      message: 'Password reset link sent to your email',
-      resetUrl, // For demonstration only - in production, send via email
+      message: 'If an account with that email exists, a password reset link has been sent.',
     });
   } catch (error) {
     console.error('Forgot Password Error:', error);
@@ -333,28 +498,30 @@ const forgotPassword = async (req, res) => {
 // @access  Public
 const resetPassword = async (req, res) => {
   try {
-    // Get token from URL parameters
-    const token = req.params.token;
+    const rawToken = req.params.token;
 
-    if (!token) {
+    if (!rawToken) {
       return res.status(400).json({
         success: false,
         message: 'Invalid token. Please use a valid password reset link.',
       });
     }
 
+    const hashedToken = crypto.createHash('sha256').update(rawToken).digest('hex');
     const dbReady = mongoose.connection.readyState === 1;
     let user;
 
     if (dbReady) {
       user = await User.findOne({
-        resetPasswordToken: token,
-        resetPasswordExpires: { $gt: Date.now() },
+        $or: [
+          { resetToken: hashedToken, resetTokenExpiry: { $gt: Date.now() } },
+          { resetPasswordToken: hashedToken, resetPasswordExpires: { $gt: Date.now() } },
+        ],
       });
     } else {
-      // In-memory: simple token check (limited functionality)
       user = inMemoryUsers.find(
-        (u) => u.resetPasswordToken === token && u.resetPasswordExpires > Date.now()
+        (u) => (u.resetToken === hashedToken && u.resetTokenExpiry > Date.now()) ||
+          (u.resetPasswordToken === hashedToken && u.resetPasswordExpires > Date.now())
       );
     }
 
@@ -365,20 +532,24 @@ const resetPassword = async (req, res) => {
       });
     }
 
-    const { password } = req.body;
+    const nextPassword = req.body.newPassword || req.body.password;
 
-    if (!password || password.length < 6) {
+    if (!nextPassword || nextPassword.length < 6) {
       return res.status(400).json({
         success: false,
         message: 'Please provide a password (minimum 6 characters)',
       });
     }
 
-    // Hash password and clear reset token fields
-    user.password = await bcrypt.hash(password, 12);
+    // Update password (User model pre-save hook hashes it when dbReady)
+    user.password = dbReady ? nextPassword : await hashPassword(nextPassword);
+    user.resetToken = '';
+    user.resetTokenExpiry = null;
     user.resetPasswordToken = undefined;
     user.resetPasswordExpires = undefined;
-    await user.save();
+    if (dbReady) {
+      await user.save();
+    }
 
     return res.status(200).json({
       success: true,
@@ -396,6 +567,8 @@ const resetPassword = async (req, res) => {
 // Export all functions
 module.exports = {
   register,
+  verifyOtp,
+  resendOtp,
   login,
   getMe,
   forgotPassword,

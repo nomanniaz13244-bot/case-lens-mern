@@ -34,8 +34,7 @@ const chatMessageSchema = new mongoose.Schema(
       type: Date,
       default: Date.now,
     },
-  },
-  { _id: false }
+  }
 );
 
 const chatSessionSchema = new mongoose.Schema(

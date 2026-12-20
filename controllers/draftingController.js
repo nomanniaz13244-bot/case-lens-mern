@@ -3,6 +3,7 @@ const Draft = require('../models/Draft');
 const DraftTemplate = require('../models/DraftTemplate');
 const { DOCUMENT_TYPES } = Draft;
 const { generateAIResponse } = require('../services/aiService');
+const { checkCredits, deductCredits } = require('../services/creditService');
 
 const MAX_INSTRUCTIONS_LENGTH = 8000;
 const MAX_DRAFT_LENGTH = 30000;
@@ -40,36 +41,43 @@ const getDraftingOptions = (maxTokens) => {
 // Per-document-type scaffolds. The model must CONVERT the user's raw story
 // into the formal structure of the selected document — never repeat it.
 const DOCUMENT_SCAFFOLDS = {
-  'Legal Notice': `- Start with the heading 'LEGAL NOTICE UNDER SECTION 80 CPC' on its own line.
-- Add 'To,' followed by '[Opposite Party Name]' and '[Opposite Party Address]'.
+  'Legal Notice': `- Start with 'IN THE COURT OF [Name of Court / Jurisdiction]' (if pre-litigation notice, state 'LEGAL NOTICE UNDER SECTION 80 CPC' on its own line) and date '[Date]'.
+- Add 'TO:' with '[Opposite Party Name], [Address], CNIC: [CNIC]' and 'FROM:' with '[Client Name], [Address], CNIC: [CNIC], through [Advocate Name], Advocate'.
 - Write a 'SUBJECT:' line summarising the grievance in one formal sentence.
-- Under the 'FACTS' heading, translate the user's story into formal legal English (use terms like 'herein', 'whereas', 'my client', 'breach of contract', 'illegal and malafide conduct'). Do NOT repeat the raw story as informal speech.
-- Add a 'LEGAL GROUNDS' section citing the relevant Acts/Sections that apply (e.g., Contract Act 1872; if the facts suggest refund/damages, cite the appropriate sections; do not invent sections that do not exist).
-- End with a strict 15-day demand stating exactly what the client requires within that period, followed by a warning that failing to comply the client will initiate appropriate legal proceedings, civil and/or criminal, at the addressee's risk, cost and consequences.
-- Close with 'Yours faithfully,' and a dated signature block for [Advocate Name], [Advocate High Court], on behalf of [Client Name].`,
-  'Civil Petition': `- Start with 'IN THE COURT OF [Name of Court]' on its own line, followed by the jurisdiction line.
-- Add the 'PETITION NO. [___] OF [Year]' and the styled parties line: '[Client Name] ... Petitioner VERSUS [Opposite Party] ... Respondents'.
-- Write a 'RESPECTFULLY SHEWETH:' section converting the user's story into numbered formal paragraphs (use 'body'/facts language like 'herein', 'whereas', 'the petitioner submits').
-- Add a 'GROUNDS' section citing the relevant Acts/Sections (do not invent sections).
-- End with 'PRAYER:' asking the court for the specific relief strictly derived from the user's story, then 'Humbly prayed that...'.
-- Close with a verification block and dated signature block for [Advocate Name] / [Client Name].`,
-  'Constitutional Petition': `- Start with 'IN THE ISLAMABAD HIGH COURT / [Name of Court]' on its own line.
-- Add the styled line: '[Client Name] ... Petitioner VERSUS Federation of Pakistan / [Authority] ... Respondents' and 'CONSTITUTIONAL PETITION No. [___] OF [Year]' under Article 199 of the Constitution of the Islamic Republic of Pakistan, 1973 (or Article 184(3) where the facts involve a matter of public importance).
-- Convert the user's story into numbered formal paragraphs describing the impugned action, the legal right violated, and the arbitrariness/ultra vires character of the action.
-- Cite the relevant constitutional Articles (e.g., Articles 4, 10-A, 14, 24) ONLY where genuinely supported by the facts supplied.
-- End with 'PRAYER:' listing the declarations and directions sought.
-- Close with a dated signature block for [Advocate Name].`,
-  'Court Application': `- Start with 'IN THE COURT OF [Name of Court]' on its own line, followed by the case style: '[Client Name] ... Applicant VERSUS [Opposite Party] ... Respondents' and the application title (e.g., 'APPLICATION UNDER SECTION [___] OF [Act]').
-- Convert the user's story into numbered formal paragraphs (use 'it is submitted that', 'whereas').
-- Cite the relevant Act/Section the application is brought under — always use a [Section] placeholder unless the facts make the section unambiguous.
-- End with 'PRAYER:' and 'It is therefore most respectfully prayed that this Hon'ble Court may graciously be pleased to...' stating the specific relief.
-- Close with 'Humbly submitted.' and a dated signature block for [Advocate Name] / [Client Name].`,
-  'Basic Agreement': `- Start with the heading 'AGREEMENT' on its own line, followed by 'This Agreement is made on this [___] day of [Month], [Year] at [City]'.
-- Add the parties recital: 'BETWEEN [Client Name], s/o [___], resident of [___] (hereinafter referred to as the "First Party") AND [Opposite Party Name] (hereinafter referred to as the "Second Party")'.
-- Add a 'WHEREAS' recital section converting the user's story into formal recitals.
-- Number the operative clauses (1, 2, 3...) covering consideration, performance obligations, timelines, and payment terms strictly derived from the user's story.
-- Add standard formal clauses: governing law ('Laws of the Islamic Republic of Pakistan'), dispute resolution, Force Majeure, and signatures.
-- Close with signature blocks for both parties plus two [Witness Name] witnesses.`,
+- Under the 'FACTS' heading, translate the user's story into numbered formal legal paragraphs (use terms like 'herein', 'whereas', 'my client', 'breach of contract', 'illegal and malafide conduct').
+- Add a 'LEGAL GROUNDS' section citing applicable Pakistani statutes (e.g., Specific Relief Act 1877, Contract Act 1872, PPC, CrPC as applicable to the facts; do not invent sections).
+- Add a '15-DAY DEMAND & WARNING' section stating clearly what the addressee must do within 15 days of receipt of this notice, and warning that failing compliance, the client shall be constrained to initiate civil and/or criminal proceedings at the addressee's sole risk, cost, and consequences.
+- Close with 'Yours faithfully,' and a signature block with '[Advocate Name], [Address], [Date], [CNIC]'.`,
+  'Civil Petition': `- Start with 'IN THE COURT OF [Name of Court]' on its own line.
+- Add 'CASE TITLE:' and 'PETITION NO. [___] OF [Year]' with styled 'PARTIES:' ('[Client Name], CNIC: [CNIC], Resident of [Address] ... Petitioner VERSUS [Opposite Party Name], Resident of [Address] ... Respondent').
+- Add a 'JURISDICTION' section stating territorial and pecuniary jurisdiction of the Hon'ble Court.
+- Write a 'FACTS' (or 'MOST RESPECTFULLY SHEWETH:') section converting the user's story into numbered formal paragraphs.
+- Add a 'GROUNDS' section citing relevant Pakistani Acts/Sections (CPC, Specific Relief Act 1877, Contract Act 1872, etc. as applicable).
+- End with 'PRAYER:' asking the court for the specific relief strictly derived from the user's story.
+- Close with 'VERIFICATION' (verified on oath at [City] on this [Date]) and signature block for '[Client Name]' and '[Advocate Name]'.`,
+  'Constitutional Petition': `- Start with 'IN THE HIGH COURT OF [Province / Islamabad]' on its own line.
+- Add 'PETITION UNDER ARTICLE 199 OF THE CONSTITUTION OF THE ISLAMIC REPUBLIC OF PAKISTAN, 1973' and 'CONSTITUTIONAL PETITION NO. [___] OF [Year]'.
+- Add styled 'PARTIES:' ('[Client Name], CNIC: [CNIC], Resident of [Address] ... Petitioner VERSUS Federation of Pakistan / [Authority], [Address] ... Respondents').
+- Write a 'FACTS' section converting the user's story into numbered formal paragraphs describing the impugned order/action and lack of alternate efficacious remedy.
+- Add a 'LEGAL GROUNDS' section citing relevant constitutional Articles (e.g., Articles 4, 10-A, 14, 24, 199) and statutory provisions as supported by the facts.
+- End with 'PRAYER:' listing the declarations, writs, and directions sought.
+- Close with 'VERIFICATION' and signature block for '[Advocate Name], [Address], [Date]'.`,
+  'Court Application': `- Start with 'IN THE COURT OF [Name of Court]' on its own line.
+- Add 'APPLICATION UNDER SECTION [___] OF [Act / CPC / CrPC]' with styled 'PARTIES:' ('[Client Name], [Address] ... Applicant VERSUS [Opposite Party Name], [Address] ... Respondent').
+- Write a 'FACTS' section converting the user's story into numbered formal paragraphs.
+- Add a 'GROUNDS' section citing the relevant Act/Section under which the application is filed.
+- End with 'PRAYER:' ('It is therefore most respectfully prayed that this Hon'ble Court may graciously be pleased to...') stating the specific relief.
+- Close with 'VERIFICATION' (verified at [City] on [Date]) and signature block for '[Advocate Name]' and '[Client Name]'.`,
+  'Basic Agreement': `- Start with 'THIS AGREEMENT is made on this [Date] at [City / Address]'.
+- Add 'PARTIES:' ('BETWEEN [First Party Name], s/o [___], CNIC: [CNIC], resident of [Address] (hereinafter referred to as the "First Party") AND [Second Party Name], s/o [___], CNIC: [CNIC], resident of [Address] (hereinafter referred to as the "Second Party")').
+- Add a 'RECITALS' ('WHEREAS...') section converting the user's story into formal recitals.
+- Add 'TERMS & CONDITIONS' as numbered operative clauses (1., 2., 3...) covering consideration, obligations, timelines, governing law (Laws of the Islamic Republic of Pakistan), and dispute resolution.
+- Close with 'SIGNATURES' blocks for both First Party, Second Party, and two Witnesses ('[Witness 1 Name], CNIC: [CNIC]' and '[Witness 2 Name], CNIC: [CNIC]') with '[Date]'.`,
+  'Agreement': `- Start with 'THIS AGREEMENT is made on this [Date] at [City / Address]'.
+- Add 'PARTIES:' ('BETWEEN [First Party Name], s/o [___], CNIC: [CNIC], resident of [Address] (hereinafter referred to as the "First Party") AND [Second Party Name], s/o [___], CNIC: [CNIC], resident of [Address] (hereinafter referred to as the "Second Party")').
+- Add a 'RECITALS' ('WHEREAS...') section converting the user's story into formal recitals.
+- Add 'TERMS & CONDITIONS' as numbered operative clauses (1., 2., 3...) covering consideration, obligations, timelines, governing law (Laws of the Islamic Republic of Pakistan), and dispute resolution.
+- Close with 'SIGNATURES' blocks for both First Party, Second Party, and two Witnesses ('[Witness 1 Name], CNIC: [CNIC]' and '[Witness 2 Name], CNIC: [CNIC]') with '[Date]'.`,
 };
 
 const buildGeneratePrompt = (documentType, instructions, customScaffold) => `You are a senior Pakistani Advocate. The user will provide raw facts or instructions. You must DRAFT a formal ${documentType}.
@@ -83,8 +91,8 @@ ${customScaffold || DOCUMENT_SCAFFOLDS[documentType] || DOCUMENT_SCAFFOLDS['Lega
 
 Universally applicable Pakistani drafting rules:
 - Use formal Pakistani legal conventions ("MOST RESPECTFULLY SHOWETH", "It is respectfully prayed that", "PRAYER", "VERIFICATION", "Yours faithfully").
-- Every case-specific fact must remain exactly as given by the user — never invent names, dates, amounts, statutory sections or facts. Use bracketed placeholders such as [Client Name], [Opposite Party], [Court], [Date], [Amount], [Section] whenever information is missing, keeping the user's given facts in place of the relevant placeholders.
-- Formatting: output clean plain-text paragraphs with proper spacing. Blank line between every block. Headings (SUBJECT, FACTS, LEGAL GROUNDS, PRAYER, VERIFICATION) in UPPERCASE on their own line. Numbered clauses as '1.', '2.', '3.'. Keep sentences inside paragraphs on connected lines, never one-clause-per-line.
+- Every case-specific fact must remain exactly as given by the user — never invent names, dates, amounts, statutory sections or facts. Use bracketed placeholders such as [Client Name], [Opposite Party], [Court], [Date], [Address], [CNIC], [Amount], [Section] whenever information is missing, keeping the user's given facts in place of the relevant placeholders.
+- Formatting: output clean plain-text paragraphs with proper spacing. Blank line between every block. Strictly output the required UPPERCASE headings (SUBJECT, FACTS, LEGAL GROUNDS, GROUNDS, JURISDICTION, PRAYER, VERIFICATION, RECITALS, TERMS & CONDITIONS, SIGNATURES) on their own line. Numbered clauses as '1.', '2.', '3.'. Keep sentences inside paragraphs on connected lines, never one-clause-per-line.
 - Do NOT use markdown syntax: no '#', '##', no **bold**, no bullet characters '*', '-', no code fences.
 - Return ONLY the finished draft text. Do not include explanations, commentary, or notes.`;
 
@@ -144,6 +152,15 @@ const generateDraft = async (req, res) => {
     );
     console.log('Raw instructions sent to AI:', instructions);
 
+    const userId = req.user?.id || req.user?._id;
+    const creditCheck = await checkCredits(userId, 3);
+    if (!creditCheck.success) {
+      return res.status(402).json({
+        success: false,
+        message: creditCheck.message || 'Insufficient credits. Please subscribe to continue.',
+      });
+    }
+
     const generatedContent = await generateAIResponse(
       systemPrompt,
       instructions,
@@ -153,17 +170,25 @@ const generateDraft = async (req, res) => {
       }
     );
 
+    const deduction = await deductCredits(userId, 3);
+
     const draft = await Draft.create({
-      userId: getUserId(req),
+      userId,
       documentType,
       instructions,
       generatedContent,
     });
 
+    const draftObj = draft.toObject ? draft.toObject() : draft;
     return res.status(201).json({
       success: true,
       message: 'Draft generated successfully.',
-      data: draft,
+      credits: deduction.newCredits,
+      data: {
+        ...draftObj,
+        draft: draftObj,
+        credits: deduction.newCredits,
+      },
     });
   } catch (error) {
     console.error('Draft generation error:', error?.message || String(error));

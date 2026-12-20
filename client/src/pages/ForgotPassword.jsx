@@ -1,61 +1,66 @@
 import React, { useState } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import axios from 'axios';
+
+// Email validation regex
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const ForgotPassword = () => {
-  const navigate = useNavigate();
-  const location = useLocation();
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [sent, setSent] = useState(false);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    // Email validation
+    if (!EMAIL_REGEX.test(email)) {
+      setError('Please enter a valid email address (e.g., name@example.com).');
+      return;
+    }
     setError('');
     setLoading(true);
 
     try {
-      const response = await fetch('/api/auth/forgot-password', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ email }),
-      });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        // In a real app, the reset link would be sent via email
-        // For demonstration, navigate to reset page with token in URL
-        const resetToken = data.resetToken || '';
-        navigate(`/reset-password/${resetToken}`);
-      } else {
-        setError(data.message || 'Something went wrong');
-      }
+      await axios.post('/api/auth/forgot-password', { email });
+      setSent(true);
     } catch (err) {
-      setError('Network error. Please try again.');
+      setError(err.response?.data?.message || 'Something went wrong');
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <div className="min-h-screen bg-[#050B14] text-slate-100 p-6 flex items-center justify-center">
-      <div className="bg-[#0A1526] rounded-2xl p-8 w-full max-w-md shadow-lg">
-        <h2 className="text-2xl font-bold text-white mb-4">Forgot Password</h2>
-        <p className="text-slate-400 mb-6">
-          Enter your email address below and we'll send you a password reset link.
+    <div className="min-h-screen bg-gray-50 text-black p-6 flex items-center justify-center">
+      <div className="bg-white border border-gray-200 rounded-2xl p-8 w-full max-w-md shadow-sm">
+        <h2 className="text-2xl font-bold text-black mb-4">Forgot Password</h2>
+        <p className="text-gray-600 mb-6 text-sm">
+          Enter your email address below and we&apos;ll send you a password reset link.
         </p>
 
         {error && (
-          <div className="bg-red-500/20 border border-red-500/50 rounded px-4 py-3 mb-4 text-sm text-red-300">
+          <div className="bg-red-50 border border-red-200 rounded-lg px-4 py-3 mb-4 text-sm text-red-700">
             {error}
           </div>
         )}
 
+        {sent ? (
+          <div className="space-y-4">
+            <div className="bg-green-50 border border-green-200 rounded-lg px-4 py-3 text-sm text-green-800">
+              Check your email for the reset link.
+            </div>
+            <Link
+              to="/login"
+              className="block w-full text-center py-3 px-4 rounded-lg bg-black text-white font-bold hover:bg-gray-800 transition-colors"
+            >
+              Back to Sign In
+            </Link>
+          </div>
+        ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="email" className="block text-sm font-medium text-slate-300 mb-2">
+            <label htmlFor="email" className="block text-sm font-bold text-gray-700 mb-2">
               Email Address
             </label>
             <input
@@ -65,20 +70,30 @@ const ForgotPassword = () => {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="name@lawfirm.com"
-              className="w-full rounded-2xl border border-slate-700 bg-[#050B14]/90 px-4 py-3 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/40 transition-colors"
+              className="w-full rounded-lg border border-gray-300 bg-gray-50 px-4 py-3 text-sm text-black placeholder-gray-400 focus:outline-none focus:border-black transition-colors"
+              pattern="[^\s@]+@[^\s@]+\.[^\s@]{2,}$"
+              title="Please enter a valid email address (e.g., name@example.com)"
             />
+              {email && !EMAIL_REGEX.test(email) && (
+                <p className="mt-2 text-sm text-red-600">Please enter a valid email address (e.g., name@example.com).</p>
+              )}
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3 px-4 rounded-xl bg-gradient-to-r from-cyan-400 to-blue-500 text-[#050B14] font-medium shadow-[0_0_20px_rgba(6,182,212,0.5)] hover:shadow-[0_0_30px_rgba(6,182,212,0.75)] transition-all disabled:opacity-60 disabled:cursor-not-allowed">
+            className="w-full py-3 px-4 rounded-lg bg-black text-white font-bold hover:bg-gray-800 transition-colors disabled:opacity-60 disabled:cursor-not-allowed"
+          >
             {loading ? 'Sending...' : 'Send Reset Link'}
           </button>
         </form>
+        )}
 
-        <p className="mt-6 text-sm text-slate-400 text-center">
-          Don't have an account? <a href="/register" className="text-cyan-400 hover:text-cyan-300 transition-colors underline-offset-4 hover:underline">Create Account</a>
+        <p className="mt-6 text-sm text-gray-600 text-center">
+          Don&apos;t have an account?{' '}
+          <Link to="/register" className="font-bold text-black hover:underline">
+            Create Account
+          </Link>
         </p>
       </div>
     </div>
