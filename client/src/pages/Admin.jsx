@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import axios from 'axios';
+import axios, { API_URL } from '../config';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Activity, BookOpen, BriefcaseBusiness, ChartNoAxesCombined, CreditCard, Eye, FileText, FilePenLine, LoaderCircle, Package, Pencil, Plus, Search, ShieldCheck, Trash2, Users, X, Upload } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
@@ -486,8 +486,7 @@ function UsersTable({ items, selected, onToggle, onToggleAll, onSave, onView, on
 }
 
 function PaymentsTable({ items }) {
-  const apiBase = (import.meta.env.VITE_API_URL || '').replace(/\/+$/, '');
-  const resolveUrl = (url) => (!url ? '' : url.startsWith('http') ? url : `${apiBase}${url}`);
+  const resolveUrl = (url) => (!url ? '' : url.startsWith('http') ? url : `${API_URL.replace(/\/+$/, '')}${url}`);
   return (
     <div className="overflow-x-auto rounded-xl border border-gray-200 bg-white">
       <table className="w-full min-w-[880px] text-left text-sm">

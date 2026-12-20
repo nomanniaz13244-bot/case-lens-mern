@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import axios from 'axios';
+import axios, { isCancel } from '../config';
 import { useAuth } from '../context/AuthContext';
 import {
   AlertCircle,
@@ -381,7 +381,7 @@ export default function LegalDictionary() {
       setAiError('');
       setAiLoading(false);
     } catch (requestError) {
-      if (signal?.aborted || axios.isCancel?.(requestError) || requestError.code === 'ERR_CANCELED') {
+      if (signal?.aborted || isCancel(requestError) || requestError.code === 'ERR_CANCELED') {
         return;
       }
       setTerms([]);

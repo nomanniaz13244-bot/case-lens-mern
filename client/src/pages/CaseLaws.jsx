@@ -1,9 +1,7 @@
 import React, { useState } from 'react';
-import axios from 'axios';
+import axios from '../config';
 import { useAuth } from '../context/AuthContext';
 import { ArrowLeft, FileText, Gavel, Loader2, ScrollText, Search, Sparkles } from 'lucide-react';
-
-const API_BASE = `${(import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')}/api`;
 
 const COURTS = [
   { value: '', label: 'All Courts' },
@@ -17,7 +15,7 @@ const getAuthToken = () =>
 async function aiTool(endpoint, text, instruction = '') {
   const token = getAuthToken();
   const response = await axios.post(
-    `${API_BASE}/ai/${endpoint}`,
+    `/api/ai/${endpoint}`,
     { text, instruction },
     {
       headers: {
@@ -55,7 +53,7 @@ export default function CaseLaws() {
     setError('');
     setSelectedCase(null);
     try {
-      const response = await axios.get(`${API_BASE}/case-laws/search`, {
+      const response = await axios.get('/api/case-laws/search', {
         params: {
           ...(query.trim() && { query: query.trim() }),
           ...(court && { court }),
@@ -86,7 +84,7 @@ export default function CaseLaws() {
     }
     setSimilarLoading(true);
     try {
-      const response = await axios.get(`${API_BASE}/case-laws/similar/${judgment._id}`, { timeout: 30000 });
+      const response = await axios.get(`/api/case-laws/similar/${judgment._id}`, { timeout: 30000 });
       setSimilarCases(response.data?.similarCases || []);
     } catch (err) {
       setSimilarCases([]);

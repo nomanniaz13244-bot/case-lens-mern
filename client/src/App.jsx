@@ -51,6 +51,7 @@ function DashboardLayout() {
 const protectedPage = (page) => <ProtectedRoute>{page}</ProtectedRoute>;
 const adminPage = (page) => <ProtectedRoute adminOnly>{page}</ProtectedRoute>;
 
+// API requests share the configured production backend fallback.
 export default function App() {
   return (
     <BrowserRouter>

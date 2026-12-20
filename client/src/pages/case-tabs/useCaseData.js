@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import axios from 'axios';
+import axios from '../../config';
 import { useParams } from 'react-router-dom';
 
 // ─── Shared hook for the case-tab sub-pages ───────────────────────────────────

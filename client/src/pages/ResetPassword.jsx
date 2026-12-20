@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import axios from 'axios';
+import axios from '../config';
 
 const ResetPassword = () => {
   const { token } = useParams();

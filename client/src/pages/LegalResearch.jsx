@@ -1,10 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import axios from 'axios';
+import axios from '../config';
 import { useAuth } from '../context/AuthContext';
 import { useSearchParams } from 'react-router-dom';
 import { ArrowLeft, BookOpen, FileText, Loader2, Search, Sparkles, X } from 'lucide-react';
-
-const API_BASE = `${(import.meta.env.VITE_API_URL || '').replace(/\/+$/, '')}/api`;
 
 const getAuthToken = () =>
   localStorage.getItem('case_lens_token') || localStorage.getItem('token');
@@ -12,7 +10,7 @@ const getAuthToken = () =>
 async function aiExplain(text, instruction) {
   const token = getAuthToken();
   const response = await axios.post(
-    `${API_BASE}/ai/explain-law`,
+    '/api/ai/explain-law',
     { text, instruction },
     {
       headers: {
@@ -53,7 +51,7 @@ export default function LegalResearch() {
     setSelectedStatute(null);
     setSelectedJudgment(null);
     try {
-      const response = await axios.get(`${API_BASE}/research/search`, {
+      const response = await axios.get('/api/research/search', {
         params: { query: trimmed },
         timeout: 20000,
       });
@@ -109,7 +107,7 @@ export default function LegalResearch() {
     setJudgmentSummary('');
     setJudgmentLoading(true);
     try {
-      const response = await axios.get(`${API_BASE}/search/${judgment._id}`, { timeout: 20000 });
+      const response = await axios.get(`/api/search/${judgment._id}`, { timeout: 20000 });
       setSelectedJudgment((prev) => ({ ...prev, ...(response.data?.data || {}) }));
     } catch (err) {
       setSelectedJudgment((prev) => ({ ...prev, fullText: prev.summary || '' }));

@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import axios from '../config';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { Check, LoaderCircle, Sparkles } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';

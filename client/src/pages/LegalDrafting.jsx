@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import axios from 'axios';
+import axios from '../config';
 import { useAuth } from '../context/AuthContext';
 import {
   AlertCircle,

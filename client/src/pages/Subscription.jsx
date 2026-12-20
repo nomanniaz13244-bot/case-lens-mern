@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import axios from 'axios';
+import axios from '../config';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { CheckCircle2, CreditCard, LoaderCircle, Sparkles, XCircle } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';

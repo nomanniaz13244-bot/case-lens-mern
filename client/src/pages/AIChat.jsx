@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import axios from 'axios';
+import axios from '../config';
 import ReactMarkdown from 'react-markdown';
 import { useAuth } from '../context/AuthContext';
 import {

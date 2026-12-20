@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import axios from 'axios';
+import axios from '../config';
 import { useNavigate } from 'react-router-dom';
 import { Trash2, FolderOpen, Search, Filter } from 'lucide-react';
 

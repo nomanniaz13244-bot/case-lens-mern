@@ -1,9 +1,9 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
-import axios from 'axios';
+import axios from '../config';
 import BrandMark from '../components/BrandMark';
 
-const API_BASE_URL = '/api/search';
+const SEARCH_ENDPOINT = '/api/search';
 
 export default function Search() {
   const [query, setQuery] = useState('');
@@ -29,7 +29,7 @@ export default function Search() {
     setSearched(true);
 
     try {
-      const res = await axios.get(API_BASE_URL, { params: { q: trimmed } });
+      const res = await axios.get(SEARCH_ENDPOINT, { params: { q: trimmed } });
 
       if (res.data && res.data.success) {
         setResults(res.data.data || []);
