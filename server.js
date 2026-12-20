@@ -8,6 +8,7 @@ if (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32) {
 }
 
 console.log('STRIPE_SECRET_KEY loaded:', !!process.env.STRIPE_SECRET_KEY, 'prefix:', process.env.STRIPE_SECRET_KEY?.substring(0, 7) || 'none');
+
 const express = require('express');
 const path = require('path');
 const cors = require('cors');
@@ -30,16 +31,14 @@ const subscriptionRoutes = require('./routes/subscriptionRoutes');
 // ─── Rate Limiting ─────────────────────────────────────────────────────────
 const rateLimit = require('express-rate-limit');
 
-// Auth routes: max 10 requests per 15 minutes per IP
 const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000, // 15 minutes
+  windowMs: 15 * 60 * 1000,
   max: 10,
   message: { success: false, message: 'Too many requests. Please try again later.' },
-  standardHeaders: true, // Return rate limit info in `RateLimit-*` headers
-  legacyHeaders: false, // Disable the x-rate-limit-header header
+  standardHeaders: true,
+  legacyHeaders: false,
 });
 
-// Subscription routes: max 30 requests per 15 minutes per IP (optional)
 const subscriptionLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 30,
@@ -49,30 +48,16 @@ const subscriptionLimiter = rateLimit({
 });
 
 // ─── In-Memory Database Fallback ──────────────────────────────────────────
-// Use this when MongoDB Atlas connection fails due to network issues.
-// All data is stored in JavaScript arrays and persists for the session.
 const createMemoryDB = () => {
-  // In-memory Users store
   const users = [];
-
-  // In-memory Cases store
   const cases = [];
 
-  // Helper: find user by email
   const findUserByEmail = (email) => {
     return users.find((u) => u.email === email.toLowerCase().trim());
   };
 
-  // Helper: hash password (simple fallback - use plain compare for demo)
-  const hashPassword = async (password) => {
-    // In production, use bcrypt. For fallback, we'll store plain and compare plain.
-    // This is just for demo purposes - passwords are stored in memory only.
-    return password;
-  };
-
-  const comparePasswords = async (entered, stored) => {
-    return entered === stored;
-  };
+  const hashPassword = async (password) => password;
+  const comparePasswords = async (entered, stored) => entered === stored;
 
   return {
     users,
@@ -80,7 +65,6 @@ const createMemoryDB = () => {
     findUserByEmail,
     hashPassword,
     comparePasswords,
-    // Mock mongoose methods for compatibility
     model: (name, schema) => {
       return {
         find: () => users,
@@ -98,10 +82,6 @@ const createMemoryDB = () => {
   };
 };
 
-// ─── Load environment variables from .env file ─────────────────────────────
-// dotenv.config() already called above
-
-// ─── Announce AI Provider ──────────────────────────────────────────────────
 console.log(`dY- AI Provider set to: ${String(process.env.AI_PROVIDER || 'gemini').trim().toLowerCase()}`);
 
 // ─── Connect to MongoDB or Fallback to In-Memory ────────────────────────────
@@ -124,14 +104,12 @@ const connectDB = async () => {
   try {
     console.log('o Connecting to MongoDB Atlas...');
     await mongoose.connect(uri, {
-      serverSelectionTimeoutMS: 10000, // 10-second timeout - fail fast, don't hang
+      serverSelectionTimeoutMS: 10000,
     });
     console.log('\x1b[32m. MongoDB Atlas Connected successfully!\x1b[0m');
     dbConnected = true;
     global.dbConnected = dbConnected;
-    // Drop legacy unique index on citation if it exists from an older schema
     mongoose.connection.collection('legalcases').dropIndex('citation_1').catch(() => {});
-    // Clean up memory DB if it was created
     if (memoryDB) {
       memoryDB.users = [];
       memoryDB.cases = [];
@@ -139,9 +117,7 @@ const connectDB = async () => {
     memoryDB = null;
     global.memoryDB = memoryDB;
   } catch (error) {
-    console.error(
-      '\x1b[31mO Atlas Connection Failed. Falling back to in-memory database.\x1b[0m'
-    );
+    console.error('\x1b[31mO Atlas Connection Failed. Falling back to in-memory database.\x1b[0m');
     console.error(`   Details: ${error.message}`);
     memoryDB = createMemoryDB();
     dbConnected = false;
@@ -150,7 +126,6 @@ const connectDB = async () => {
   }
 };
 
-// ─── Graceful shutdown ─────────────────────────────────────────────────────
 const stopDB = async () => {
   try {
     await mongoose.connection.close();
@@ -162,41 +137,55 @@ const stopDB = async () => {
   console.log('In-memory database cleared.');
 };
 
-// ─── Seed Legal Dictionary & Subscription Packages ─────────────────────────
 const { seedDictionary } = require('./scripts/seedDictionary');
 const { seedDefaultPackages } = require('./controllers/subscriptionController');
 
 // ─── Express App ───────────────────────────────────────────────────────────
 const app = express();
 
-// ─── Middleware ────────────────────────────────────────────────────────────
-// ✅ JSON body parser - registered BEFORE routes so auth (/api/auth/register, /api/auth/login)
-// can parse JSON request bodies properly
+// ─── CORS Configuration ────────────────────────────────────────────────────
+// Allowed origins: Vercel frontend + localhost dev
+const allowedOrigins = [
+  'https://case-lens-mern.vercel.app',
+  'http://localhost:3000',
+  'http://localhost:5173',
+];
 
-// ✅ CORS configuration - before all routes
-// Hardcoded Vercel origin + localhost dev origins. On Railway, process.env.CLIENT_URL
-// may not be loaded correctly, so the Vercel origin is always included as fallback.
+// Also add FRONTEND_URL env if set (comma-separated)
+if (process.env.FRONTEND_URL) {
+  process.env.FRONTEND_URL.split(',').forEach((url) => {
+    const trimmed = url.trim();
+    if (trimmed && !allowedOrigins.includes(trimmed)) {
+      allowedOrigins.push(trimmed);
+    }
+  });
+}
+
+console.log('CORS enabled for:', allowedOrigins.join(', '));
+
 app.use(cors({
-  origin: ['https://case-lens-mern.vercel.app', 'http://localhost:5173'],
+  origin: function (origin, callback) {
+    // Allow requests with no origin (Postman, curl, mobile apps)
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    // Allow any vercel.app subdomain (preview deployments)
+    if (/\.vercel\.app$/.test(origin)) return callback(null, true);
+    return callback(new Error('CORS not allowed for origin: ' + origin));
+  },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
 
-// ✅ Handle OPTIONS preflight for all routes BEFORE routes
-app.options('*', cors());
+// ❌ REMOVED: app.options('*', cors()) — Express 5 / path-to-regexp v8 does NOT support bare '*' wildcard
+// cors() middleware above already handles OPTIONS preflight automatically
 
-console.log('CORS enabled for: https://case-lens-mern.vercel.app, http://localhost:5173');
-
-// ✅ JSON body parser - must be registered BEFORE any route that expects JSON bodies
-// Auth routes (/api/auth/register, /api/auth/login) need this to parse req.body
+// ─── Body Parsers ──────────────────────────────────────────────────────────
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
-// ✅ Lazy DB connection guard — only connects on first request
-// In Vercel serverless, connectDB() is called on demand, not at startup.
-// This prevents cold start failures if MongoDB is temporarily unavailable.
+// ─── Lazy DB connection guard ──────────────────────────────────────────────
 let isConnected = false;
 app.use(async (req, res, next) => {
   if (!isConnected) {
@@ -205,26 +194,23 @@ app.use(async (req, res, next) => {
       isConnected = true;
     } catch (err) {
       console.error('Lazy connectDB error:', err.message);
-      // Continue anyway — routes will get 500 if DB is truly unavailable
     }
   }
   next();
 });
 
-console.log(`CORS enabled for: ${corsOrigins.join(', ')}`);
-
-// ─── Inject memory DB into request for routes that need it ───────────────────
+// ─── Inject memory DB into request ─────────────────────────────────────────
+// ─── Inject memory DB into request ─────────────────────────────────────────
+// ─── Inject memory DB into request ─────────────────────────────────────────
 app.use((req, res, next) => {
-  // Note: isConnected tracks whether lazy connectDB succeeded above.
-  // We still use the original dbConnected flag for memory DB fallback logic.
   if (!dbConnected && memoryDB) {
     req.memoryDB = memoryDB;
-    // Try to find user by authorization email
     const authHeader = req.headers.authorization;
     if (authHeader && authHeader.startsWith('Bearer')) {
       try {
         const jwt = require('jsonwebtoken');
-        const decoded = jwt.verify(authHeader.split(' ')[1], process.env.JWT_SECRET);
+        const secret = process.env.JWT_SECRET || 'fallback-dev-secret-change-me';
+        const decoded = jwt.verify(authHeader.split(' ')[1], secret);
         req.user = (decoded.email && memoryDB.findUserByEmail(decoded.email)) || {
           _id: decoded.id,
           id: decoded.id,
@@ -236,88 +222,82 @@ app.use((req, res, next) => {
   }
   next();
 });
-
 // ─── Routes ────────────────────────────────────────────────────────────────
-// Health-check / root route
 app.get('/', (req, res) => {
   res.json({ success: true, message: 'Case Lens AI API Running' });
 });
 
-// Authentication Module (rate limited)
+app.get('/health', (req, res) => {
+  res.json({ success: true, status: 'ok', db: dbConnected ? 'atlas' : 'memory' });
+});
+
+// Auth (rate limited)
 app.use('/api/auth', authLimiter, authRoutes);
 
-// Subscription & Credits Module
+// Subscription & Credits
 app.use('/api/subscription', subscriptionRoutes);
 
 // Admin Module
 app.use('/api/admin', adminRoutes);
 
-// Legal Search Module
+// Legal Search
 app.use('/api/search', searchRoutes);
 
-// Dev-only: seed sample legal cases
+// Dev-only seed route
 app.get('/api/seed', (req, res) => {
   if (dbConnected) {
     return res.json({ success: true, message: 'MongoDB seeding not implemented in fallback mode' });
   }
-  // In-memory seeding with sample cases
   const sampleCases = [
     {
       caseTitle: 'Roe v. Wade',
       citation: '410 U.S. 113 (1973)',
       courtName: 'United States Supreme Court',
-      summary: 'Landmark decision establishing constitutional protection for the liberty to choose to have an abortion.',
-      keywords: ['abortion', 'privacy', 'constitutional', 'fourteenth amendment'],
-    },
-    {
-      caseTitle: 'Brown v. Board of Education',
-      citation: '347 U.S. 483 (1954)',
-      courtName: 'United States Supreme Court',
-      summary: 'Unanimous decision declaring racial segregation in public schools unconstitutional, overruling Plessy v. Ferguson.',
-      keywords: ['segregation', 'education', 'civil rights', 'equal protection'],
-    },
-    {
-      caseTitle: 'Miranda v. Arizona',
-      citation: '384 U.S. 436 (1966)',
-      courtName: 'United States Supreme Court',
-      summary: 'Decision requiring that suspects be informed of their rights before police interrogation, giving rise to the Miranda warning.',
-      keywords: ['criminal law', 'fifth amendment', 'police', 'self-incrimination', 'rights'],
+      summary: 'Landmark decision establishing constitutional protection for the liberty to choose.',
+      keywords: ['abortion', 'privacy', 'constitutional'],
     },
   ];
   sampleCases.forEach((c) => {
     c._id = Date.now().toString();
-    if (memoryDB && memoryDB.cases) {
-      memoryDB.cases.push(c);
-    }
+    if (memoryDB && memoryDB.cases) memoryDB.cases.push(c);
   });
-  return res.json({ success: true, message: 'No. 3 sample cases imported into in-memory DB', count: sampleCases.length });
+  return res.json({ success: true, message: 'Sample cases imported', count: sampleCases.length });
 });
 
-// Admin Case Management Routes
+// Admin Case Management
 app.use('/api/admin/cases', adminCaseRoutes);
 
-// AI Legal Chat Module
+// AI Legal Chat
 app.use('/api/ai', aiRoutes);
-// Chat-history sessions (legal AI assistant sidebar)
+
+// Chat history sessions
 app.use('/api/chat', chatRoutes);
+
+// Workspace (user cases)
 app.use('/api/workspace', workspaceRoutes);
 app.use('/api/workspace', adminCaseRoutes);
+
+// Research
 app.use('/api/research', researchRoutes);
+
+// Case Laws
 app.use('/api/case-laws', caseLawRoutes);
-app.use('/api/cases', caseRoutes); // User cases
-// Legal Drafting Module
+
+// User cases
+app.use('/api/cases', caseRoutes);
+
+// Legal Drafting
 app.use('/api/drafting', draftingRoutes);
-// Legal Dictionary Module
+
+// Legal Dictionary
 app.use('/api/dictionary', dictionaryRoutes);
 
-// ─── Global Error Handler — No Leaks ───────────────────────────────────────
+// ─── Global Error Handler ──────────────────────────────────────────────────
 app.use((err, req, res, next) => {
-  // In production: generic message only; in dev: include message
   const isProduction = process.env.NODE_ENV === 'production';
   const statusCode = err.statusCode || 500;
   const message = isProduction ? 'Something went wrong.' : err.message || 'Something went wrong.';
 
-  // Do NOT expose stack traces or sensitive data in production
   if (!isProduction) {
     console.error('Unhandled error:', err);
   }
@@ -330,12 +310,11 @@ app.use((req, res) => {
   res.status(404).json({ success: false, message: `Route ${req.originalUrl} not found` });
 });
 
-// ─── Start Server (local dev only) ──────────────────────────────────────────
-// Vercel serverless mode: app is exported directly, listen() is not called
+// ─── Start Server ──────────────────────────────────────────────────────────
 const PORT = process.env.PORT || 5000;
 
 if (require.main === module) {
-  const server = app.listen(PORT, async () => {
+  const server = app.listen(PORT, '0.0.0.0', async () => {
     console.log(`Server running on port ${PORT}`);
     await connectDB();
     if (dbConnected) {
@@ -353,15 +332,13 @@ if (require.main === module) {
     console.log(`Database mode: ${dbConnected ? 'MongoDB Atlas' : 'In-Memory Fallback'}`);
   });
 
-  // Graceful shutdown
-  const _stopDB = stopDB;
   process.on('SIGINT', async () => {
     console.log('\nShutting down...');
-    await _stopDB();
+    await stopDB();
     server.close(() => process.exit(0));
   });
   process.on('SIGTERM', async () => {
-    await _stopDB();
+    await stopDB();
     server.close(() => process.exit(0));
   });
   process.on('unhandledRejection', async (reason) => {
@@ -369,5 +346,4 @@ if (require.main === module) {
   });
 }
 
-// Export for Vercel serverless Function AND local dev
 module.exports = app;
