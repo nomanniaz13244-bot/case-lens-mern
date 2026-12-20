@@ -42,9 +42,9 @@ const register = async (req, res) => {
   try {
     console.log('REGISTER INPUT:', { fullName: req.body.fullName, email: req.body.email, hasPassword: !!req.body.password });
 
-    const { fullName, password } = req.body;
+    const { email, password, fullName, profession, organization } = req.body || {};
 
-    const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanEmail = String(email || '').trim().toLowerCase();
 
     if (!fullName || !cleanEmail || !password) {
       return res.status(400).json({
@@ -102,7 +102,8 @@ const register = async (req, res) => {
         fullName: fullName.trim(),
         email: cleanEmail,
         password,
-        profession: 'other',
+        profession: profession || 'other',
+        organization: organization || '',
         emailVerified: false,
         isActive: true,
         approvalStatus: 'approved',
@@ -143,7 +144,8 @@ const register = async (req, res) => {
       emailVerified: false,
       approvalStatus: 'approved',
       isActive: true,
-      profession: 'other',
+      profession: profession || 'other',
+      organization: organization || '',
       credits: 0,
       otp: hashedOtp,
       otpExpiry: new Date(Date.now() + 10 * 60 * 1000),
