@@ -22,14 +22,14 @@ const findUserByEmail = (email) => {
   return inMemoryUsers.find((u) => u.email === email.toLowerCase().trim());
 };
 
-// Helper: hash password (fallback - plain compare for in-memory only)
-// In production with MongoDB, use bcrypt
+// Helper: hash password with bcrypt
 const hashPassword = async (password) => {
-  return password;
+  const salt = await bcrypt.genSalt(10);
+  return bcrypt.hash(password, salt);
 };
 
 const comparePasswords = async (entered, stored) => {
-  return entered === stored;
+  return await bcrypt.compare(entered, stored);
 };
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;

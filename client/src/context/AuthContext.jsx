@@ -8,8 +8,18 @@ const USER_KEY = 'case_lens_user';
 
 const FALLBACK_TOKEN_KEY = 'token';
 
-// Helper: read token from either storage key (single source of truth)
-const getToken = () => localStorage.getItem(TOKEN_KEY) || localStorage.getItem(FALLBACK_TOKEN_KEY);
+// ✅ Single source of truth for API base URL
+// Uses VITE_API_URL from environment, with fallback to Railway production URL
+const API_BASE_URL = import.meta.env.VITE_API_URL || 'https://case-lens-mern-production.up.railway.app';
+axios.defaults.baseURL = API_BASE_URL.replace(/\/+$/, '');
+
+const applyAuthHeader = (authToken) => {
+  if (authToken) {
+    axios.defaults.headers.common.Authorization = `Bearer ${authToken}`;
+  } else {
+    delete axios.defaults.headers.common.Authorization;
+  }
+};
 
 // Read user from localStorage 'user' with try/catch so it never resets to null on route change
 const readStoredUser = () => {
@@ -21,17 +31,9 @@ const readStoredUser = () => {
   }
 };
 
-const applyAuthHeader = (authToken) => {
-  if (authToken) {
-    axios.defaults.headers.common.Authorization = `Bearer ${authToken}`;
-  } else {
-    delete axios.defaults.headers.common.Authorization;
-  }
-};
-
 // Global interceptor: always attach the latest stored token to every request.
 axios.interceptors.request.use((config) => {
-  const storedToken = getToken();
+  const storedToken = localStorage.getItem(TOKEN_KEY) || localStorage.getItem(FALLBACK_TOKEN_KEY);
   if (storedToken) {
     config.headers = config.headers || {};
     config.headers.Authorization = `Bearer ${storedToken}`;
@@ -48,7 +50,7 @@ axios.interceptors.response.use(
     const status = error.response?.status;
     const url = error.config?.url || '';
     if (status === 401 && (url.includes('/api/auth/me') || url.includes('/api/auth/login'))) {
-      const storedToken = getToken();
+      const storedToken = localStorage.getItem(TOKEN_KEY) || localStorage.getItem(FALLBACK_TOKEN_KEY);
       if (storedToken) {
         localStorage.removeItem(TOKEN_KEY);
         localStorage.removeItem(FALLBACK_TOKEN_KEY);
@@ -72,13 +74,13 @@ export const AuthProvider = ({ children }) => {
   // State initialization: user from localStorage 'user' so it persists across route changes
   const [user, setUser] = useState(() => readStoredUser());
   // Token from helper; loading: true only if token exists but user not yet hydrated from /me
-  const [token, setToken] = useState(() => getToken());
+  const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || localStorage.getItem(FALLBACK_TOKEN_KEY));
   // loading starts true only if a token exists and we need to hydrate via /api/auth/me
-  const [loading, setLoading] = useState(() => Boolean(getToken()));
+  const [loading, setLoading] = useState(() => Boolean(localStorage.getItem(TOKEN_KEY) || localStorage.getItem(FALLBACK_TOKEN_KEY)));
 
   useEffect(() => {
     let active = true;
-    const currentToken = getToken();
+    const currentToken = localStorage.getItem(TOKEN_KEY) || localStorage.getItem(FALLBACK_TOKEN_KEY);
 
     // If no token at all, hydrate finished immediately (unauthenticated)
     if (!currentToken) {

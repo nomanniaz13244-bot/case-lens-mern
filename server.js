@@ -170,6 +170,10 @@ const { seedDefaultPackages } = require('./controllers/subscriptionController');
 const app = express();
 
 // ─── Middleware ────────────────────────────────────────────────────────────
+// ✅ JSON body parser - registered BEFORE routes so auth (/api/auth/register, /api/auth/login)
+// can parse JSON request bodies properly
+
+// CORS configuration - allow production frontend, localhost, with credentials
 const corsOrigins = [
   process.env.CLIENT_URL,
   'https://case-lens-mern.vercel.app',
@@ -183,10 +187,17 @@ app.use(cors({
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization'],
 }));
-console.log(`CORS enabled for: ${corsOrigins.join(', ')}`);
+
+// ✅ Handle OPTIONS preflight for all routes
+app.options('*', cors());
+
+// ✅ JSON body parser - must be registered BEFORE any route that expects JSON bodies
+// Auth routes (/api/auth/register, /api/auth/login) need this to parse req.body
 app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
+console.log(`CORS enabled for: ${corsOrigins.join(', ')}`);
 
 // ─── Inject memory DB into request for routes that need it ───────────────────
 app.use((req, res, next) => {
