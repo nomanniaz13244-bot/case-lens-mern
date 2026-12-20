@@ -201,10 +201,29 @@ app.use(express.json({ limit: '50mb' }));
 app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
 
+// ✅ Lazy DB connection guard — only connects on first request
+// In Vercel serverless, connectDB() is called on demand, not at startup.
+// This prevents cold start failures if MongoDB is temporarily unavailable.
+let isConnected = false;
+app.use(async (req, res, next) => {
+  if (!isConnected) {
+    try {
+      await connectDB();
+      isConnected = true;
+    } catch (err) {
+      console.error('Lazy connectDB error:', err.message);
+      // Continue anyway — routes will get 500 if DB is truly unavailable
+    }
+  }
+  next();
+});
+
 console.log(`CORS enabled for: ${corsOrigins.join(', ')}`);
 
 // ─── Inject memory DB into request for routes that need it ───────────────────
 app.use((req, res, next) => {
+  // Note: isConnected tracks whether lazy connectDB succeeded above.
+  // We still use the original dbConnected flag for memory DB fallback logic.
   if (!dbConnected && memoryDB) {
     req.memoryDB = memoryDB;
     // Try to find user by authorization email
@@ -318,41 +337,44 @@ app.use((req, res) => {
   res.status(404).json({ success: false, message: `Route ${req.originalUrl} not found` });
 });
 
-// ─── Start Server ──────────────────────────────────────────────────────────
+// ─── Start Server (local dev only) ──────────────────────────────────────────
+// Vercel serverless mode: app is exported directly, listen() is not called
 const PORT = process.env.PORT || 5000;
 
-const server = app.listen(PORT, async () => {
-  console.log(`Server running on port ${PORT}`);
-  await connectDB();
-  if (dbConnected) {
-    try {
-      const result = await seedDictionary({ onlyIfEmpty: true });
-      if (result?.seeded) {
-        console.log(`Legal Dictionary auto-seeded with ${result.seeded} terms.`);
+if (require.main === module) {
+  const server = app.listen(PORT, async () => {
+    console.log(`Server running on port ${PORT}`);
+    await connectDB();
+    if (dbConnected) {
+      try {
+        const result = await seedDictionary({ onlyIfEmpty: true });
+        if (result?.seeded) {
+          console.log(`Legal Dictionary auto-seeded with ${result.seeded} terms.`);
+        }
+        await seedDefaultPackages();
+        console.log('Default subscription packages verified.');
+      } catch (error) {
+        console.error(`Auto-seed skipped: ${error.message}`);
       }
-      await seedDefaultPackages();
-      console.log('Default subscription packages verified.');
-    } catch (error) {
-      console.error(`Auto-seed skipped: ${error.message}`);
     }
-  }
-  console.log(`Database mode: ${dbConnected ? 'MongoDB Atlas' : 'In-Memory Fallback'}`);
-});
+    console.log(`Database mode: ${dbConnected ? 'MongoDB Atlas' : 'In-Memory Fallback'}`);
+  });
 
-// Graceful shutdown
-const _stopDB = stopDB;
-process.on('SIGINT', async () => {
-  console.log('\nShutting down...');
-  await _stopDB();
-  server.close(() => process.exit(0));
-});
-process.on('SIGTERM', async () => {
-  await _stopDB();
-  server.close(() => process.exit(0));
-});
-process.on('unhandledRejection', async (reason) => {
-  console.error('Unhandled promise rejection (server kept alive):', reason);
-});
+  // Graceful shutdown
+  const _stopDB = stopDB;
+  process.on('SIGINT', async () => {
+    console.log('\nShutting down...');
+    await _stopDB();
+    server.close(() => process.exit(0));
+  });
+  process.on('SIGTERM', async () => {
+    await _stopDB();
+    server.close(() => process.exit(0));
+  });
+  process.on('unhandledRejection', async (reason) => {
+    console.error('Unhandled promise rejection (server kept alive):', reason);
+  });
+}
 
-// Export for testing and server control
-module.exports = { app, server, connectDB, stopDB: _stopDB, memoryDB, dbConnected };
+// Export for Vercel serverless Function AND local dev
+module.exports = app;
