@@ -30,17 +30,6 @@ export default function Login() {
       return;
     }
 
-    // DEMO BYPASS - for judges demo only, remove after demo
-    if (email === 'demo@caselens.ai' && password === 'demo123') {
-      // Set fake token and user in localStorage
-      localStorage.setItem('token', 'demo-token');
-      localStorage.setItem('user', JSON.stringify({ id: 'demo', fullName: 'Demo User', email: 'demo@caselens.ai', role: 'admin', emailVerified: true, isActive: true, credits: 25 }));
-      // Set user in AuthContext if available
-      if (setUser) setUser({ id: 'demo', fullName: 'Demo User', email: 'demo@caselens.ai', role: 'admin', emailVerified: true, isActive: true, credits: 25 });
-      navigate('/dashboard');
-      return;
-    }
-
     try {
       setError(null);
       setNeedsVerify(false);

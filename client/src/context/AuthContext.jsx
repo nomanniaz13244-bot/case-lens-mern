@@ -81,18 +81,9 @@ export const AuthProvider = ({ children }) => {
   useEffect(() => {
     let active = true;
     const currentToken = localStorage.getItem(TOKEN_KEY) || localStorage.getItem(FALLBACK_TOKEN_KEY);
-    const demoToken = localStorage.getItem('demo-token');
-    
-    // Demo bypass - if demo-token exists, use it directly
-    if (demoToken) {
-      setToken(demoToken);
-      setUser(JSON.parse(localStorage.getItem('user') || '{}'));
-      setLoading(false);
-      active = false;
-    }
 
     // If no token at all, hydrate finished immediately (unauthenticated)
-    if (!currentToken && !demoToken) {
+    if (!currentToken) {
       setUser(null);
       setToken(null);
       setLoading(false);
