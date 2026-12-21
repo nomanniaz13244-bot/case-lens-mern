@@ -163,8 +163,9 @@ app.use(cors({
   allowedHeaders: ['Content-Type','Authorization']
 }));
 
-// ✅ Handle OPTIONS preflight for all routes BEFORE routes
-app.options('*', cors());
+// ✅ OPTIONS preflight is handled automatically by cors() middleware in Express 5
+// No need for explicit app.options('*') — bare wildcards crash Express 5.
+// OPTIONS preflight requests are routed to the cors middleware by path-to-regexp v8.
 
 // ✅ JSON body parser - registered BEFORE routes so auth (/api/auth/register, /api/auth/login)
 // can parse JSON request bodies properly
