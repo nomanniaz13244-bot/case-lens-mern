@@ -5,7 +5,9 @@ import { useAuth } from '../context/AuthContext';
 function ProtectedRoute({ children, adminOnly = false }) {
   const { token, loading, user } = useAuth();
   const location = useLocation();
-
+  // Check for demo bypass token
+  const demoToken = localStorage.getItem('demo-token');
+  
   // Phase 1: While hydrating on app start - show spinner, NO redirect
   if (loading) {
     return (
@@ -18,9 +20,18 @@ function ProtectedRoute({ children, adminOnly = false }) {
     );
   }
 
+  // Phase 2: Demo bypass - allow access if demo-token exists in localStorage
+  if (demoToken) {
+    // Set demo user if not already set
+    if (!user) {
+      localStorage.setItem('user', JSON.stringify({ id: 'demo', fullName: 'Demo User', email: 'demo@caselens.ai', role: 'admin', emailVerified: true, isActive: true, credits: 25 }));
+    }
+    // Continue to render the protected route
+  }
+
   // Phase 2: Use token presence as PRIMARY check; user can hydrate in background
-  // If no valid token, redirect to login - this is the definitive auth check
-  if (!token) {
+  // If no valid token (and no demo bypass), redirect to login - this is the definitive auth check
+  if (!token && !demoToken) {
     return <Navigate to="/login" replace state={{ from: location }} />;
   }
 
