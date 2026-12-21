@@ -317,6 +317,8 @@ const login = async (req, res) => {
       });
     }
 
+    console.log('LOGIN INPUT email:', cleanEmail, 'hasPassword:', !!password);
+
     if (!EMAIL_REGEX.test(cleanEmail)) {
       return res.status(400).json({
         success: false,
@@ -331,7 +333,9 @@ const login = async (req, res) => {
     if (dbReady) {
       user = await User.findOne({ email: cleanEmail }).lean();
       if (user) {
+        console.log('USER FOUND:', !!user, 'stored hash length:', user.password?.length);
         isMatch = await bcrypt.compare(password, user.password);
+        console.log('BCRYPT COMPARE RESULT:', isMatch);
       }
     } else {
       user = findUserByEmail(cleanEmail);
