@@ -194,10 +194,31 @@ export const AuthProvider = ({ children }) => {
   const verifyOtp = async (email, otp) => {
     try {
       const res = await axios.post('/api/auth/verify-otp', { email, otp });
+      if (res.data?.success) {
+        // Store token and user on successful verification
+        if (res.data?.token && res.data?.user) {
+          setToken(res.data.token);
+          setUser(res.data.user);
+          localStorage.setItem(TOKEN_KEY, res.data.token);
+          localStorage.setItem(FALLBACK_TOKEN_KEY, res.data.token);
+          localStorage.setItem(USER_KEY, JSON.stringify(res.data.user));
+          applyAuthHeader(res.data.token);
+        }
+        // Navigate to dashboard - frontend handles navigation
+        // The VerifyOTP component will navigate based on this return value
+        return {
+          success: true,
+          approvalStatus: res.data?.approvalStatus,
+          message: res.data?.message || 'Email verified.',
+          navigateTo: '/dashboard',
+          token: res.data.token,
+          user: res.data.user,
+        };
+      }
       return {
-        success: Boolean(res.data?.success),
+        success: false,
         approvalStatus: res.data?.approvalStatus,
-        message: res.data?.message || 'Email verified.',
+        message: res.data?.message || 'Email verification failed.',
       };
     } catch (err) {
       return {

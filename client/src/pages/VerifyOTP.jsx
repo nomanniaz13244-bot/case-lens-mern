@@ -16,7 +16,16 @@ export default function VerifyOTP() {
   const [searchParams] = useSearchParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const { verifyOtp, resendOtp } = useAuth();
+  const { verifyOtp, resendOtp, setToken, setUser, token, user } = useAuth();
+
+  const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+
+  const maskEmail = (value) => {
+    const clean = String(value || '').trim();
+    const parts = clean.split('@');
+    if (parts.length !== 2 || !parts[0]) return clean;
+    return `${parts[0][0]}*****@${parts[1]}`;
+  };
 
   const initialEmail = (searchParams.get('email') || location.state?.email || '').trim().toLowerCase();
   const [email, setEmail] = useState(initialEmail);
@@ -37,7 +46,7 @@ export default function VerifyOTP() {
   useEffect(() => {
     if (!verified) return undefined;
     const timer = window.setTimeout(() => {
-      navigate('/login', {
+      navigate('/dashboard', {
         replace: true,
         state: { notice: 'Email verified. You can now sign in.' },
       });
@@ -59,7 +68,6 @@ export default function VerifyOTP() {
     }
     const next = [...digits];
     next[index] = cleaned;
-    setDigits(next);
     if (cleaned && index < 5) {
       inputRefs.current[index + 1]?.focus();
     }
@@ -76,7 +84,7 @@ export default function VerifyOTP() {
   const handleVerify = async (e) => {
     e.preventDefault();
     setError('');
-    setNotice('');
+    setNotice '';
     const cleanEmail = email.trim().toLowerCase();
     if (!EMAIL_REGEX.test(cleanEmail)) {
       setError('Please provide a valid email address.');
@@ -93,8 +101,17 @@ export default function VerifyOTP() {
         setError(res.message || 'Invalid OTP.');
         return;
       }
+      // Store token and user from verification response
+      if (res.token) {
+        setToken(res.token);
+        setUser(res.user);
+        localStorage.setItem(TOKEN_KEY, res.token);
+        localStorage.setItem(FALLBACK_TOKEN_KEY, res.token);
+        localStorage.setItem(USER_KEY, JSON.stringify(res.user));
+        applyAuthHeader(res.token);
+      }
       setVerified(true);
-      setNotice('Email verified. Redirecting to login...');
+      setNotice(res.message || 'Email verified. Redirecting to dashboard...');
     } finally {
       setLoading(false);
     }
@@ -123,13 +140,13 @@ export default function VerifyOTP() {
   };
 
   return (
-    <div className="min-h-screen bg-white text-black flex items-center justify-center p-4">
+    <div className="min-h-screen bg-white text-white flex items-center justify-center p-4">
       <div className="w-full max-w-md bg-white border border-gray-200 rounded-2xl p-8 shadow-sm">
         {verified ? (
           <div className="text-center space-y-4">
             <CheckCircle2 className="mx-auto h-12 w-12 text-black" />
             <h1 className="text-2xl font-bold text-black">Email Verified</h1>
-            <p className="text-sm text-gray-600">{notice || 'Email verified. Redirecting to login...'}</p>
+            <p className="text-sm text-gray-600">{notice || 'Email verified. Redirecting to dashboard...'}</p>
             <Link
               to="/login"
               className="inline-flex w-full items-center justify-center gap-2 rounded-lg bg-black px-4 py-3 text-sm font-bold text-white hover:bg-gray-800"
@@ -172,7 +189,7 @@ export default function VerifyOTP() {
                   className="w-full bg-gray-50 border border-gray-300 text-black rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-black"
                 />
               </div>
-            )}
+            })
 
             <div>
               <label className="block text-sm font-bold text-gray-700 mb-2 text-center">6-Digit OTP</label>
@@ -198,7 +215,7 @@ export default function VerifyOTP() {
               <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded-lg text-sm">
                 {error}
               </div>
-            )}
+            })
 
             <button
               type="submit"
@@ -212,7 +229,7 @@ export default function VerifyOTP() {
               type="button"
               disabled={loading}
               onClick={handleResend}
-              className="w-full border border-gray-300 bg-white text-black font-semibold py-2.5 rounded-lg hover:bg-gray-50 transition-colors text-sm disabled:opacity-60"
+              className="w-full border border-gray-200 bg-white text-black font-semibold py-2.5 rounded-lg hover:bg-gray-50 transition-colors text-sm disabled:opacity-60"
             >
               Resend OTP
             </button>

@@ -215,10 +215,32 @@ const verifyOtp = async (req, res) => {
       user.credits = 25;
     }
     if (dbReady) await user.save();
+    const token = generateToken(user._id, user.role);
 
     return res.status(200).json({
       success: true,
       emailVerified: true,
+      token,
+      user: {
+        id: user._id,
+        _id: user._id,
+        fullName: user.fullName,
+        email: user.email,
+        role: user.role,
+        isActive: user.isActive !== false,
+        emailVerified: user.emailVerified !== false,
+        approvalStatus: user.approvalStatus || 'approved',
+        profession: user.profession,
+        organization: user.organization,
+        credits: user.credits ?? 0,
+        plan: user.plan || 'Free',
+        subscription: user.subscription || {
+          plan: user.plan || 'Free',
+          status: user.subscriptionStatus === 'active' ? 'active' : 'none',
+          startDate: user.subscriptionStartedAt || null,
+          endDate: user.subscriptionEndsAt || null,
+        },
+      },
       approvalStatus: user.approvalStatus,
       message: 'Email verified. You can now login.',
     });
